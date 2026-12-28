@@ -167,7 +167,7 @@ function monthCard(entries, calendar) {
     <div class="actions"><button class="chevron" data-click="prev" aria-label="上个月">${icon("prev")}</button>
     <button data-click="today" class="link">今天</button><button class="chevron" data-click="next" aria-label="下个月">${icon("next")}</button></div></div>
     <div class="days">${cells}</div><div class="agenda"><h3>${icon(calendar ? "calendar" : "bell")}${selectedDay ? "当日" : "近期"}${calendar ? "赛事" : "提醒"}</h3>
-    ${agenda.map((t) => `<button data-click="${calendar ? "locate" : "edit"}" data-value="${esc(t.id)}"><time>${stamp(t.at)}</time><span>${esc(t.title)}</span></button>`).join("") || `<span class="subtle">${selectedDay ? "这一天没有" : "暂无"}${calendar ? "赛事安排" : "待提醒的事项"}</span>`}
+    ${agenda.map((t) => `<button data-click="${calendar ? "locate" : t.canOpen ? "openTask" : "edit"}" data-value="${esc(t.id)}"><time>${stamp(t.at)}</time><span>${esc(t.title)}</span></button>`).join("") || `<span class="subtle">${selectedDay ? "这一天没有" : "暂无"}${calendar ? "赛事安排" : "待提醒的事项"}</span>`}
     </div></aside>`;
 }
 function taskRow(t) {
@@ -192,7 +192,7 @@ function taskRow(t) {
   if (t.event_at) meta += `<span>${icon("calendar")}赛事时间 ${stamp(t.event_at)}</span>`;
   if (!meta) meta = t.done ? "" : `<span>${icon("clock")}未设置提醒</span>`;
   return `<div class="row"><button class="check ${t.done ? "done" : ""}" data-click="toggle" data-value="${id}" aria-label="${t.done ? "恢复" : "完成"} ${esc(t.title)}" aria-pressed="${t.done}">${t.done ? icon("check") : ""}</button>
-    <button data-click="edit" data-value="${id}" class="row-main" title="${esc(t.title)}"><strong>${esc(t.title)}</strong>${meta ? `<span class="meta">${meta}</span>` : ""}</button>
+    <button data-click="${t.canOpen ? "openTask" : "edit"}" data-value="${id}" class="row-main" title="${t.canOpen ? "打开比赛 · " : "编辑待办 · "}${esc(t.title)}"><strong>${esc(t.title)}</strong>${meta ? `<span class="meta">${meta}</span>` : ""}</button>
     <div class="row-actions">${badge(info, tone)}${button("edit", "编辑待办", "edit", t.id)}</div></div>`;
 }
 function tasks() {
@@ -554,6 +554,8 @@ document.addEventListener("click", (event) => {
       return editTask();
     case "edit":
       return editTask(state.tasks.find((t) => t.id === value));
+    case "openTask":
+      return send("openTask", { list: state.list, id: value });
     case "toggle":
       return send("toggle", {
         list: state.list,

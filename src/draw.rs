@@ -1407,7 +1407,7 @@ impl View<'_> {
                         2. * r,
                         0,
                         faded(
-                            if self.on(19, y as i32, 288, l.step) {
+                            if self.on(19, y as i32, 33, l.step) {
                                 accent
                             } else if self.dark {
                                 0x95ffffff
@@ -1456,7 +1456,16 @@ impl View<'_> {
                     &t.title,
                     [52., y, width, step - 1.],
                     if compact { 13.5 } else { 14.5 },
-                    faded(if t.done { soft } else { fg }, opacity),
+                    faded(
+                        if t.contest_url().is_some() && self.on(52, y as i32, 255, l.step) {
+                            accent
+                        } else if t.done {
+                            soft
+                        } else {
+                            fg
+                        },
+                        opacity,
+                    ),
                     false,
                     StringAlignmentNear,
                 );

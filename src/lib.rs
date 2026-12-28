@@ -352,7 +352,24 @@ impl App {
                     text.push_str(&format!("\r\n提醒时间   {}", clock::input_string(at)));
                 }
                 let y = layout.start + idx as i32 * layout.step;
-                hints.push(tips::Hint::new(y, y + layout.step, &text));
+                text.push_str(if t.contest_url().is_some() {
+                    "\r\n单击文字打开比赛"
+                } else {
+                    "\r\n单击文字编辑待办"
+                });
+                hints.push(tips::Hint::new(y, y + layout.step, &text).horizontal(52, 307));
+                hints.push(
+                    tips::Hint::new(
+                        y,
+                        y + layout.step,
+                        if t.done {
+                            "恢复为未完成"
+                        } else {
+                            "标记为已完成"
+                        },
+                    )
+                    .horizontal(19, 52),
+                );
             }
         }
         hints
@@ -1507,6 +1524,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         WM_LBUTTONDOWN => {
             let mut details = None;
             let mut open_pr = None;
+            let mut open_task = None;
             app(|a| {
                 a.stop_motion();
                 let (x, y) = a.mouse(l);
@@ -1593,6 +1611,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         a.submit();
                         return;
                     }
+                    if x >= 52 {
+                        if let Some(url) = a.data.tasks[i].contest_url() {
+                            open_task = Some(url);
+                        } else {
+                            a.open_editor(Some(i), false);
+                        }
+                        return;
+                    }
                     let to = if a.data.tasks[i].done {
                         a.data.pending()
                     } else {
@@ -1625,6 +1651,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             });
             if let Some(link) = open_pr {
                 open_github(hwnd, link);
+            }
+            if let Some(url) = open_task {
+                open_url(hwnd, &url);
             }
             if let Some(detail) = details {
                 MessageBoxW(

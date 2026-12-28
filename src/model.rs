@@ -27,6 +27,28 @@ pub struct Task {
     pub event_at: Option<i64>,
 }
 impl Task {
+    pub fn contest_url(&self) -> Option<String> {
+        let (domain, id) = self
+            .event_key
+            .as_deref()?
+            .strip_prefix("contest:")?
+            .split_once(':')?;
+        if domain.is_empty()
+            || domain.len() > 128
+            || !domain
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            || id.len() != 24
+            || !id.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        Some(if domain == "system" {
+            format!("https://dfacm.xyz/contest/{id}")
+        } else {
+            format!("https://dfacm.xyz/d/{domain}/contest/{id}")
+        })
+    }
     pub fn schedule(&mut self, at: Option<i64>) {
         self.remind_at = at;
         self.notified = false;
@@ -251,6 +273,39 @@ pub fn save_json(path: &Path, s: &impl Serialize) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn existing_contest_tasks_open_their_original_contest_after_completion_or_rename() {
+        let mut task: Task = serde_json::from_str(
+            r#"{"title":"参加比赛","done":true,"event_key":"contest:system:6b316919791d4154ab1fdfca"}"#,
+        ).unwrap();
+        assert_eq!(
+            task.contest_url().as_deref(),
+            Some("https://dfacm.xyz/contest/6b316919791d4154ab1fdfca")
+        );
+        task.title = "自定义比赛名称".into();
+        task.event_key = Some("contest:school-team:6b316919791d4154ab1fdfca".into());
+        assert_eq!(
+            task.contest_url().as_deref(),
+            Some("https://dfacm.xyz/d/school-team/contest/6b316919791d4154ab1fdfca")
+        );
+    }
+    #[test]
+    fn ordinary_tasks_and_invalid_event_keys_have_no_contest_link() {
+        let mut state = State::demo();
+        let task = &mut state.tasks[0];
+        assert!(task.contest_url().is_none());
+        for key in [
+            "start:ai-tianchi-532515",
+            "contest::6b316919791d4154ab1fdfca",
+            "contest:../other:6b316919791d4154ab1fdfca",
+            "contest:system:invalid",
+            "contest:system:6b316919791d4154ab1fdfca/extra",
+            "https://example.com/",
+        ] {
+            task.event_key = Some(key.into());
+            assert!(task.contest_url().is_none(), "{key}");
+        }
+    }
     #[test]
     fn first_run_is_compact_and_contains_no_demo_tasks() {
         let s = State::default();

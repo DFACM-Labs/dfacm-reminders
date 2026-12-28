@@ -144,6 +144,10 @@ enum Command {
         id: String,
         done: bool,
     },
+    OpenTask {
+        list: u32,
+        id: String,
+    },
     Delete {
         list: u32,
         id: String,
@@ -288,7 +292,19 @@ impl App {
             "product":product::current(),"title":product::current().title(),"pages":self.data.integrations.pages(product::current()),
             "integrations":self.data.integrations,"dfacm":self.enabled(Integration::Dfacm)});
         match self.workspace.page {
-            Page::Tasks => snapshot["tasks"] = json!(self.data.tasks),
+            Page::Tasks => {
+                snapshot["tasks"] = json!(
+                    self.data
+                        .tasks
+                        .iter()
+                        .map(|task| {
+                            let mut value = json!(task);
+                            value["canOpen"] = json!(task.contest_url().is_some());
+                            value
+                        })
+                        .collect::<Vec<_>>()
+                );
+            }
             Page::Calendar => {
                 let events = self
                     .calendar
@@ -456,8 +472,11 @@ impl App {
             }
             _ => (),
         }
-        if let Save { list, .. } | Delete { list, .. } | Toggle { list, .. } | Import { list, .. } =
-            &cmd
+        if let Save { list, .. }
+        | Delete { list, .. }
+        | Toggle { list, .. }
+        | Import { list, .. }
+        | OpenTask { list, .. } = &cmd
             && *list != self.workspace.list_id
         {
             return Err("已切换清单，请重新确认要操作的待办");
@@ -488,6 +507,14 @@ impl App {
                 "已加入待办"
             }
             _ if self.workspace.page != Page::Tasks => return Err("请返回待办页操作"),
+            OpenTask { id, .. } => {
+                let i = task_index(&self.data, &id)?;
+                let url = self.data.tasks[i]
+                    .contest_url()
+                    .ok_or("这条待办没有比赛链接")?;
+                host::open(self.workspace.hwnd, &url)?;
+                return Ok("");
+            }
             Save {
                 id,
                 title,
