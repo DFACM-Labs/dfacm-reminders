@@ -12,7 +12,11 @@ use windows_sys::Win32::{
 };
 
 pub const W: i32 = 326;
+pub const CODEX_X: i32 = 123;
 pub const ACTION_X: i32 = 202;
+pub const GH_MIDDLE: i32 = 108;
+pub const GH_RIGHT: i32 = 225;
+const RELATED_X: i32 = 204;
 pub const PAD: i32 = 9;
 #[derive(Clone, Copy)]
 pub struct Layout {
@@ -41,6 +45,19 @@ impl Layout {
                 input: 271,
             }
         }
+    }
+    pub fn github_hit(&self, x: i32, y: i32) -> bool {
+        (156..249).contains(&x) && (self.start - 32..self.start).contains(&y)
+    }
+    pub fn workspace_hit(&self, x: i32, y: i32) -> bool {
+        (119..151).contains(&x) && (self.start - 32..self.start).contains(&y)
+    }
+    pub fn related_hit(&self, x: i32, y: i32) -> bool {
+        (RELATED_X..302).contains(&x) && (self.start..self.start + 22).contains(&y)
+    }
+    pub fn member_hit(&self, x: i32, y: i32) -> Option<bool> {
+        ((212..304).contains(&x) && (self.start - 30..self.start - 2).contains(&y))
+            .then_some(x >= 258)
     }
     pub fn calendar_rows(&self) -> usize {
         ((self.input - self.start) / 43) as usize
@@ -322,6 +339,17 @@ impl Canvas {
         }
     }
     fn label(&self, s: &str, r: [f32; 4], size: f32, col: u32, bold: bool, align: StringAlignment) {
+        self.text(s, r, size, col, bold, Some(align));
+    }
+    fn text(
+        &self,
+        s: &str,
+        r: [f32; 4],
+        size: f32,
+        col: u32,
+        bold: bool,
+        align: Option<StringAlignment>,
+    ) {
         unsafe {
             let mut family = null_mut();
             let mut font = null_mut();
@@ -352,10 +380,25 @@ impl Canvas {
                 &mut font,
             ) == 0
             {
-                GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &mut fmt);
+                GdipCreateStringFormat(
+                    if align.is_some() {
+                        StringFormatFlagsNoWrap
+                    } else {
+                        StringFormatFlagsLineLimit
+                    },
+                    0,
+                    &mut fmt,
+                );
                 GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
-                GdipSetStringFormatAlign(fmt, align);
-                GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
+                GdipSetStringFormatAlign(fmt, align.unwrap_or(StringAlignmentNear));
+                GdipSetStringFormatLineAlign(
+                    fmt,
+                    if align.is_some() {
+                        StringAlignmentCenter
+                    } else {
+                        StringAlignmentNear
+                    },
+                );
                 let b = Self::brush(col);
                 let v = wide(s);
                 GdipDrawString(
@@ -445,7 +488,10 @@ pub struct View<'a> {
     pub muted: bool,
     pub editing: bool,
     pub calendar: &'a Calendar,
+    pub codex: &'a crate::codex::Panel,
+    pub github: &'a crate::github::Panel,
     pub setting_time: bool,
+    pub account_title: Option<&'a str>,
     pub time_error: bool,
     pub scroll: usize,
     pub hover: Option<(i32, i32)>,
@@ -520,6 +566,435 @@ impl View<'_> {
     fn on(&self, x: i32, y: i32, w: i32, h: i32) -> bool {
         self.hover
             .is_some_and(|(px, py)| px >= x && px < x + w && py >= y && py < y + h)
+    }
+    fn github_view(&self, c: &Canvas, l: Layout, palette: [u32; 5]) {
+        let [fg, sub, accent, sep, hover] = palette;
+        let panel = self.github;
+        let head = if self.state.compact { 14. } else { 20. };
+        let y = l.start as f32;
+        let selected = panel.selected();
+        let position = panel.position();
+        let red = if self.dark { 0xffffb7ac } else { 0xffac3342 };
+        let status = if panel.explaining {
+            "正在提炼…".into()
+        } else if panel.loading() {
+            "正在更新…".into()
+        } else if panel.stale {
+            "未更新 · 重试".into()
+        } else if panel.error.is_some() {
+            "操作失败".into()
+        } else if let Some(e) = selected {
+            if panel.acknowledged(e) {
+                "已处理".into()
+            } else {
+                e.label().into()
+            }
+        } else if panel.archive {
+            format!("近期归档 {}", panel.items().len())
+        } else if panel.partial {
+            format!("待处理 {} · 部分", panel.count())
+        } else if panel.paused() {
+            "自动刷新已暂停".into()
+        } else {
+            format!("待办 {} 组 · {} 条 PR", panel.count(), panel.open_count())
+        };
+        c.label(
+            &status,
+            if position.is_some() {
+                [101., head, 105., 31.]
+            } else {
+                [128., head, 172., 31.]
+            },
+            12.,
+            if panel.error.is_some() { red } else { sub },
+            true,
+            StringAlignmentFar,
+        );
+        if let Some((index, n)) = position {
+            let top = y - 30.;
+            if let Some(forward) = self.hover.and_then(|(x, y)| l.member_hit(x, y)) {
+                c.round(
+                    [if forward { 258. } else { 212. }, top, 46., 28.],
+                    7.,
+                    hover,
+                    0,
+                );
+            }
+            c.label(
+                &format!("‹   {index}/{n}   ›"),
+                [212., top, 92., 28.],
+                13.,
+                accent,
+                true,
+                StringAlignmentCenter,
+            );
+        }
+        let mut mid = String::new();
+        let right;
+        if let Some(e) = selected {
+            c.label(
+                &e.name(),
+                [25., y, if e.related().is_some() { 176. } else { 276. }, 21.],
+                14.,
+                fg,
+                true,
+                StringAlignmentNear,
+            );
+            if let Some(n) = e.related() {
+                if self.hover.is_some_and(|(x, y)| l.related_hit(x, y)) {
+                    c.round([RELATED_X as f32, y, 98., 22.], 7., hover, 0);
+                }
+                c.label(
+                    &format!(
+                        "{} #{n} ↗",
+                        if e.kind == crate::github::Kind::Upstream {
+                            "修复"
+                        } else {
+                            "对照"
+                        }
+                    ),
+                    [RELATED_X as f32, y, 96., 22.],
+                    12.,
+                    accent,
+                    true,
+                    StringAlignmentFar,
+                );
+            }
+            if let Some(g) = &e.guide {
+                let small = self.state.compact;
+                c.label(
+                    &g.action,
+                    [
+                        25.,
+                        y + if small { 21. } else { 27. },
+                        276.,
+                        if small { 22. } else { 26. },
+                    ],
+                    if small { 13. } else { 15. },
+                    accent,
+                    true,
+                    StringAlignmentNear,
+                );
+                let ai = e.summary.as_ref().map(|s| format!("AI · {s}"));
+                if small {
+                    let body = panel.error.or(ai.as_deref()).unwrap_or(&g.reason);
+                    c.text(body, [25., y + 44., 276., 42.], 12., sub, false, None);
+                } else {
+                    c.text(&g.reason, [25., y + 59., 276., 44.], 12.8, sub, false, None);
+                    let step = ai.as_deref().unwrap_or(&g.step);
+                    c.round([26., y + 112., 3., 55.], 1.5, faded(accent, 0.65), 0);
+                    c.text(step, [37., y + 109., 264., 66.], 12.8, fg, false, None);
+                    c.line(25., y + 181., 300., y + 181., sep, 0.7);
+                    c.label(
+                        panel.error.unwrap_or(&g.checks),
+                        [25., y + 185., 276., 25.],
+                        11.7,
+                        if panel.error.is_some() || g.checks.contains("失败") {
+                            red
+                        } else {
+                            sub
+                        },
+                        false,
+                        StringAlignmentNear,
+                    );
+                }
+            } else {
+                let info = if let Some(error) = panel.error {
+                    format!("{error}\n{}", e.body())
+                } else {
+                    e.body()
+                };
+                c.text(
+                    &info,
+                    [25., y + 24., 276., (l.input - l.start - 25) as f32],
+                    12.6,
+                    sub,
+                    false,
+                    None,
+                );
+            }
+            if e.actionable() {
+                mid = if panel.alarm(e).is_some() {
+                    "取消提醒"
+                } else {
+                    "30 分钟后提醒"
+                }
+                .into();
+            }
+            right = e.action_label();
+        } else {
+            let items = panel.items();
+            if items.is_empty() {
+                let msg = panel.error.unwrap_or(if panel.loading() {
+                    "正在读取 GitHub…"
+                } else if panel.archive {
+                    "暂无近期归档"
+                } else if panel.paused() && panel.synced == 0 {
+                    "点刷新读取 GitHub"
+                } else {
+                    "暂无需要跟进的 PR"
+                });
+                c.label(
+                    msg,
+                    [19., y, 288., (l.input - l.start) as f32],
+                    12.5,
+                    sub,
+                    false,
+                    StringAlignmentCenter,
+                );
+            }
+            for (i, e) in items
+                .iter()
+                .skip(panel.scroll)
+                .take(l.calendar_rows())
+                .enumerate()
+            {
+                let top = y + i as f32 * 43.;
+                if i > 0 {
+                    c.line(25., top, 298., top, sep, 0.7);
+                }
+                if self.on(19, top as i32, 288, 43) {
+                    c.round([19., top + 1., 288., 41.], 9., hover, 0);
+                }
+                let ack = panel.acknowledged(e);
+                let color = if ack || !e.actionable() {
+                    sub
+                } else if e.kind == crate::github::Kind::Ci {
+                    red
+                } else {
+                    accent
+                };
+                let label = if ack {
+                    "已处理"
+                } else if panel.alarm(e).is_some() {
+                    "已设提醒"
+                } else {
+                    e.label()
+                };
+                let title = if e.guide.is_some() {
+                    e.body()
+                } else {
+                    e.name()
+                };
+                let subtitle = if e.guide.is_some() {
+                    panel.row_info(e)
+                } else {
+                    e.body()
+                };
+                c.label(
+                    &title,
+                    [25., top + 1., 207., 21.],
+                    12.8,
+                    fg,
+                    true,
+                    StringAlignmentNear,
+                );
+                c.round([237., top + 3., 61., 18.], 9., faded(color, 0.12), 0);
+                c.label(
+                    label,
+                    [237., top + 2., 61., 20.],
+                    10.6,
+                    color,
+                    true,
+                    StringAlignmentCenter,
+                );
+                c.label(
+                    &subtitle,
+                    [25., top + 21., 274., 19.],
+                    11.5,
+                    sub,
+                    false,
+                    StringAlignmentNear,
+                );
+            }
+            self.list_scrollbar(c, l, items.len(), panel.scroll, sub);
+            mid = if panel.archive {
+                "开放 PR"
+            } else {
+                "近期归档"
+            }
+            .into();
+            right = if panel.loading() {
+                "读取中"
+            } else if panel.error.is_some() {
+                "重试"
+            } else {
+                "刷新"
+            };
+        }
+        let bar = l.input as f32;
+        for (x, w, label, ink) in [
+            (
+                20,
+                GH_MIDDLE - 20,
+                if selected.is_some() {
+                    "‹  列表"
+                } else {
+                    "‹  待办"
+                },
+                accent,
+            ),
+            (GH_MIDDLE, GH_RIGHT - GH_MIDDLE, mid.as_str(), sub),
+            (GH_RIGHT, 306 - GH_RIGHT, right, accent),
+        ] {
+            if !label.is_empty() && self.on(x, l.input, w, 37) {
+                c.round([x as f32, bar + 2., w as f32, 32.], 9., hover, 0);
+            }
+            let align = if x == 20 {
+                StringAlignmentNear
+            } else if x == GH_RIGHT {
+                StringAlignmentFar
+            } else {
+                StringAlignmentCenter
+            };
+            c.label(
+                label,
+                [x as f32 + 5., bar, w as f32 - 10., 36.],
+                12.5,
+                ink,
+                true,
+                align,
+            );
+        }
+    }
+    fn codex_view(&self, c: &Canvas, l: Layout, palette: [u32; 5]) {
+        use crate::codex::Status;
+        let [fg, sub, accent, sep, hover] = palette;
+        let panel = self.codex;
+        let head = if self.state.compact { 15. } else { 21. };
+        let count = panel.running();
+        let total = panel.items.len();
+        if total > 0 {
+            c.label(
+                &format!("进行中 {count}  ·  共 {total}"),
+                [161., head, 139., 31.],
+                12.,
+                sub,
+                true,
+                StringAlignmentFar,
+            );
+        } else {
+            let text = panel.error.unwrap_or(if panel.loading() {
+                "正在读取本机进度…"
+            } else {
+                "暂无未归档的 Codex 会话"
+            });
+            c.label(
+                text,
+                [20., l.start as f32, 286., (l.input - l.start) as f32],
+                13.,
+                sub,
+                false,
+                StringAlignmentCenter,
+            );
+        }
+        let now = clock::now();
+        for (i, e) in panel
+            .items
+            .iter()
+            .skip(panel.scroll)
+            .take(l.calendar_rows())
+            .enumerate()
+        {
+            let y = (l.start + i as i32 * 43) as f32;
+            if i > 0 {
+                c.line(27., y, 298., y, sep, 0.7);
+            }
+            if self.on(19, y as i32, 288, 43) {
+                c.round([19., y + 1., 288., 41.], 10., hover, 0);
+            }
+            let color = match e.status {
+                Status::Running => accent,
+                Status::Done => {
+                    if self.dark {
+                        0xff7be6c6
+                    } else {
+                        0xff147658
+                    }
+                }
+                Status::Failed => {
+                    if self.dark {
+                        0xffffaaa6
+                    } else {
+                        0xffb22942
+                    }
+                }
+                Status::Stopped | Status::Quiet => {
+                    if self.dark {
+                        0xffffd494
+                    } else {
+                        0xff925012
+                    }
+                }
+                Status::Unknown => sub,
+            };
+            c.circle(25., y + 9., 7., color, 0);
+            c.label(
+                &e.display_title(),
+                [37., y + 1., 199., 22.],
+                13.2,
+                fg,
+                true,
+                StringAlignmentNear,
+            );
+            c.round([240., y + 3., 59., 18.], 9., faded(color, 0.12), 0);
+            c.label(
+                e.status.label(),
+                [240., y + 2., 59., 20.],
+                10.6,
+                color,
+                true,
+                StringAlignmentCenter,
+            );
+            c.label(
+                &e.update,
+                [36., y + 21., 199., 19.],
+                11.3,
+                sub,
+                false,
+                StringAlignmentNear,
+            );
+            c.label(
+                &e.age(now),
+                [227., y + 21., 74., 19.],
+                10.6,
+                sub,
+                false,
+                StringAlignmentFar,
+            );
+        }
+        self.list_scrollbar(c, l, total, panel.scroll, sub);
+        self.list_footer(
+            c,
+            l,
+            accent,
+            hover,
+            if panel.error.is_some() {
+                "重试"
+            } else if panel.loading() && total == 0 {
+                "读取中"
+            } else {
+                "刷新"
+            },
+        );
+        c.label(
+            "仅本机",
+            [119., l.input as f32, 85., 36.],
+            11.,
+            sub,
+            false,
+            StringAlignmentCenter,
+        );
+    }
+    fn list_scrollbar(&self, c: &Canvas, l: Layout, len: usize, scroll: usize, sub: u32) {
+        if len > l.calendar_rows() {
+            let span = (l.input - l.start - 6) as f32;
+            let height = (span * l.calendar_rows() as f32 / len as f32).max(10.);
+            let y = l.start as f32
+                + 3.
+                + (span - height) * scroll as f32 / (len - l.calendar_rows()) as f32;
+            c.round([305., y, 2.5, height], 1.2, faded(sub, 0.4), 0);
+        }
     }
     fn calendar_view(&self, c: &Canvas, l: Layout, palette: [u32; 5]) {
         let [fg, sub, accent, sep, hover] = palette;
@@ -599,16 +1074,23 @@ impl View<'_> {
                     c.line(cx, cy - 4., cx, cy + 4., accent, 1.6);
                 }
             }
-            if cal.events.len() > l.calendar_rows() {
-                let span = (l.input - l.start - 6) as f32;
-                let height = (span * l.calendar_rows() as f32 / cal.events.len() as f32).max(10.);
-                let y = l.start as f32
-                    + 3.
-                    + (span - height) * cal.scroll as f32
-                        / (cal.events.len() - l.calendar_rows()) as f32;
-                c.round([305., y, 2.5, height], 1.2, faded(sub, 0.4), 0);
-            }
+            self.list_scrollbar(c, l, cal.events.len(), cal.scroll, sub);
         }
+        self.list_footer(
+            c,
+            l,
+            accent,
+            hover,
+            if cal.loading() {
+                "读取中"
+            } else if cal.error.is_some() {
+                "重试"
+            } else {
+                "刷新"
+            },
+        );
+    }
+    fn list_footer(&self, c: &Canvas, l: Layout, accent: u32, hover: u32, action: &str) {
         let y = l.input as f32;
         if self.on(20, l.input, ACTION_X - 20, 37) {
             c.round([19., y + 2., 97., 33.], 10., hover, 0);
@@ -627,15 +1109,7 @@ impl View<'_> {
             StringAlignmentNear,
         );
         c.label(
-            if self.failed {
-                "保存失败"
-            } else if cal.loading() {
-                "读取中"
-            } else if cal.error.is_some() {
-                "重试"
-            } else {
-                "刷新"
-            },
+            if self.failed { "保存失败" } else { action },
             [206., y, 94., 36.],
             12.5,
             accent,
@@ -699,18 +1173,24 @@ impl View<'_> {
             let compact = self.state.compact;
             let head = if compact { 14. } else { 20. };
             c.label(
-                if self.calendar.open {
+                if self.github.open {
+                    "GitHub"
+                } else if self.codex.open {
+                    "Codex 进度"
+                } else if self.calendar.open {
                     "赛事日历"
                 } else if self.time_error {
                     "请输入有效的未来时间"
                 } else if self.setting_time {
                     "设置提醒时间"
                 } else {
-                    "待办事项"
+                    self.account_title.unwrap_or("待办事项")
                 },
                 [25., head, 224., 31.],
                 if self.time_error {
                     14.
+                } else if self.account_title == Some("待办 · 同步失败") && !self.editing {
+                    12.5
                 } else if compact {
                     16.
                 } else {
@@ -724,6 +1204,14 @@ impl View<'_> {
                 true,
                 StringAlignmentNear,
             );
+            if self.github.open {
+                self.github_view(c, l, [fg, sub, accent, sep, hover]);
+                return;
+            }
+            if self.codex.open {
+                self.codex_view(c, l, [fg, sub, accent, sep, hover]);
+                return;
+            }
             if self.calendar.open {
                 if !self.calendar.loading()
                     && self.calendar.error.is_none()
@@ -746,11 +1234,76 @@ impl View<'_> {
                 return;
             }
             let pending = self.state.pending();
+            if !self.editing && self.account_title != Some("正在绑定账号…") {
+                {
+                    let over = self.hover.is_some_and(|(x, y)| l.workspace_hit(x, y));
+                    let ink = if over { accent } else { sub };
+                    if over {
+                        c.round([120., head + 2., 30., 27.], 9., hover, 0);
+                    }
+                    let y = head + 9.;
+                    for (x, top, dir) in [(141., y, -1.), (129., y + 12., 1.)] {
+                        c.line(x, top, x + 5. * dir, top, ink, 1.65);
+                        c.line(x, top, x, top - 5. * dir, ink, 1.65);
+                        c.line(x, top, x + 4. * dir, top - 4. * dir, ink, 1.65);
+                    }
+                }
+                let n = self.github.count();
+                let ink = if n > 0 { accent } else { sub };
+                let over = self.hover.is_some_and(|(x, y)| l.github_hit(x, y));
+                if over {
+                    c.round([156., head + 2., 93., 27.], 10., hover, 0);
+                }
+                let top = head + 10.;
+                let x = if n > 0 || self.github.stale {
+                    157.
+                } else {
+                    174.
+                };
+                c.line(x + 2., top + 3., x + 2., top + 10., ink, 1.35);
+                c.line(x + 7., top + 2., x + 12., top + 2., ink, 1.35);
+                c.line(x + 7., top + 2., x + 9., top, ink, 1.35);
+                c.line(x + 7., top + 2., x + 9., top + 4., ink, 1.35);
+                c.line(x + 12., top + 2., x + 12., top + 10., ink, 1.35);
+                for (dx, dy) in [(0., 0.), (0., 9.), (10., 9.)] {
+                    c.circle(x + dx, top + dy, 3.6, 0, ink);
+                }
+                c.label(
+                    "GitHub",
+                    [x + 17., head + 1., 55., 30.],
+                    12.4,
+                    ink,
+                    true,
+                    StringAlignmentNear,
+                );
+                if n > 0 || self.github.stale {
+                    let label = if self.github.stale {
+                        "!".to_string()
+                    } else {
+                        n.to_string()
+                    };
+                    c.circle(226., head + 7.5, 17., accent, 0);
+                    c.label(
+                        &label,
+                        [225., head + 6., 19., 19.],
+                        if n >= 10 { 9. } else { 11. },
+                        if self.dark { 0xff18243d } else { 0xffffffff },
+                        true,
+                        StringAlignmentCenter,
+                    );
+                }
+            }
             let now = clock::now();
             c.label(
                 &pending.to_string(),
                 [184., head - 2., 118., 34.],
-                if compact { 20. } else { 24. },
+                if pending >= 1000 {
+                    16.
+                } else if compact {
+                    20.
+                } else {
+                    24.
+                },
                 accent,
                 true,
                 StringAlignmentFar,
@@ -920,8 +1473,8 @@ impl View<'_> {
                 c.line(278.5, y + 18., 282.5, y + 14., arrow, 1.6);
                 c.line(286.5, y + 18., 282.5, y + 14., arrow, 1.6);
             } else {
-                if self.on(20, l.input, ACTION_X - 20, 37) {
-                    c.round([19., y + 2., 120., 33.], 10., hover, 0);
+                if self.on(20, l.input, CODEX_X - 20, 37) {
+                    c.round([19., y + 2., 102., 33.], 10., hover, 0);
                 }
                 c.circle(27., y + 9.5, 18., accent, 0);
                 let plus = if self.dark { 0xff292b38 } else { 0xffffffff };
@@ -945,6 +1498,22 @@ impl View<'_> {
                         StringAlignmentFar,
                     );
                 } else {
+                    let over = self.on(CODEX_X, l.input, ACTION_X - CODEX_X, 37);
+                    if over {
+                        c.round([124., y + 2., 76., 33.], 10., hover, 0);
+                    }
+                    let ink = if over { accent } else { sub };
+                    c.line(132., y + 14., 136., y + 18., ink, 1.6);
+                    c.line(136., y + 18., 132., y + 22., ink, 1.6);
+                    c.line(138., y + 22., 143., y + 22., ink, 1.6);
+                    c.label(
+                        "Codex",
+                        [146., y, 54., 36.],
+                        12.2,
+                        ink,
+                        true,
+                        StringAlignmentNear,
+                    );
                     let mut b = self.art.logo.clone();
                     for px in b.as_chunks_mut::<4>().0 {
                         if self.muted {
@@ -985,6 +1554,149 @@ impl View<'_> {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "renders example cards in target without touching the desktop"]
+    fn codex_cards() {
+        use crate::codex::{Entry, Panel, Status};
+        let mut token = 0;
+        unsafe {
+            assert_eq!(
+                GdiplusStartup(
+                    &mut token,
+                    &GdiplusStartupInput {
+                        GdiplusVersion: 1,
+                        ..std::mem::zeroed()
+                    },
+                    null_mut()
+                ),
+                0
+            );
+            let mut panel = Panel::default();
+            let mut state = State::demo();
+            let mut art = Art::new();
+            art.wallpaper = None;
+            let now = clock::now();
+            for (n, (title, update, status)) in [
+                (
+                    "桌面磁贴接入 Codex 进度",
+                    "已读到本机任务，正在检查自动刷新。",
+                    Status::Running,
+                ),
+                ("检查赛事日历", "正在核对报名截止时间。", Status::Running),
+                (
+                    "修复配对码复制提示",
+                    "已上线，复制和手动选择测试通过。",
+                    Status::Done,
+                ),
+                ("整理训练计划", "已保存草稿，等待下一步。", Status::Stopped),
+                ("检查首页布局", "测试环境暂时不可用。", Status::Failed),
+                ("刷新预览", "等待更新。", Status::Quiet),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                panel.items.push(Entry {
+                    group: Default::default(),
+                    title: title.into(),
+                    update: update.into(),
+                    status,
+                    time: now - 120 * n as i64,
+                    project: "demo".into(),
+                });
+            }
+            for (name, open, compact, dark) in [
+                ("codex-light", true, false, false),
+                ("codex-compact", true, true, true),
+                ("codex-home", false, true, false),
+                ("github-list", false, true, true),
+                ("github-large", false, false, false),
+                ("github-detail", false, true, false),
+                ("github-review", false, false, false),
+                ("github-review-small", false, true, true),
+                ("github-upstream", false, false, false),
+                ("github-declare", false, false, true),
+                ("github-archive", false, true, true),
+            ] {
+                let mut github = crate::github::Panel::demo();
+                github.open = name.starts_with("github-");
+                if name == "github-detail" {
+                    github.select(0);
+                }
+                if name == "github-upstream" {
+                    github.select(2);
+                }
+                if name == "github-declare" {
+                    github.select(0);
+                    github.switch(true);
+                }
+                if name.starts_with("github-review") {
+                    github.select(1);
+                }
+                if name == "github-archive" {
+                    github.toggle_archive();
+                }
+                panel.open = open;
+                state.compact = compact;
+                let view = View {
+                    state: &state,
+                    art: &art,
+                    pos: std::mem::zeroed(),
+                    monitor: std::mem::zeroed(),
+                    scale: 1.5,
+                    dark,
+                    live: false,
+                    muted: false,
+                    editing: false,
+                    calendar: &Calendar::default(),
+                    codex: &panel,
+                    github: &github,
+                    setting_time: false,
+                    account_title: None,
+                    time_error: false,
+                    scroll: 0,
+                    hover: None,
+                    failed: false,
+                    motion: None,
+                };
+                let (w, h) = (
+                    (W as f32 * view.scale) as i32,
+                    (Layout::new(compact).height as f32 * view.scale) as i32,
+                );
+                let mut px = vec![0u8; (w * h * 4) as usize];
+                let mut bm = null_mut();
+                let mut g = null_mut();
+                assert_eq!(
+                    GdipCreateBitmapFromScan0(w, h, 4 * w, PARGB, px.as_mut_ptr(), &mut bm),
+                    0
+                );
+                assert_eq!(GdipGetImageGraphicsContext(bm.cast(), &mut g), 0);
+                GdipSetPageUnit(g, UnitPixel);
+                GdipScaleWorldTransform(g, view.scale, view.scale, MatrixOrderAppend);
+                GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+                GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
+                GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
+                view.card(&Canvas { g });
+                GdipDisposeImage(bm.cast());
+                for pixel in px.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                    let a = pixel[3] as u32;
+                    for channel in &mut pixel[..3] {
+                        *channel =
+                            (*channel as u32 * 255).checked_div(a).unwrap_or(0).min(255) as u8;
+                    }
+                }
+                image::save_buffer(
+                    format!("target/{name}.png"),
+                    &px,
+                    w as u32,
+                    h as u32,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            }
+            GdiplusShutdown(token);
+        }
+    }
+    #[test]
     fn motion_starts_and_ends_at_the_right_rows() {
         for (from, to) in [(0, 4), (4, 1), (2, 2)] {
             let motion = Motion {
@@ -1015,6 +1727,9 @@ mod tests {
         for compact in [false, true] {
             let l = Layout::new(compact);
             assert_eq!(l.row(30, l.start - 1), None);
+            assert!(l.workspace_hit(135, l.start - 14));
+            assert!(!l.workspace_hit(135, l.start));
+            assert!(!l.workspace_hit(175, l.start - 14));
             assert_eq!(l.row(35, l.start), Some(0));
             assert_eq!(
                 l.row(35, l.start + l.rows as i32 * l.step - 1),

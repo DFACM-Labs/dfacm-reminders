@@ -1,2 +1,6 @@
 /target/
+/server/node_modules/
 /docs/smoke.json
+__pycache__/
+*.py[cod]
+/.screenshot-ocr.txt

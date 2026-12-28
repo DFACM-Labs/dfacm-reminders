@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "viewer": "preview",
+  "at": 1,
+  "partial": false,
+  "items": [
+    {
+      "id": "demo0",
+      "repo": "plait-board/drawnix",
+      "number": 449,
+      "title": "画布中键平移",
+      "kind": "changes",
+      "detail": "请在画笔和橡皮擦中复用 isMainPointer 判断鼠标按键。",
+      "guide": {
+        "action": "调整画笔和橡皮擦的按键判断",
+        "reason": "请在画笔和橡皮擦中复用 isMainPointer 判断鼠标按键。",
+        "step": "修改两处判断后，验证中键平移时不会画线或擦除，再回复评审人。",
+        "checks": "暂无检查结果",
+        "target": "files"
+      },
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": "test0"
+    },
+    {
+      "id": "demo1",
+      "repo": "11suixing11/mindnotes-pro",
+      "number": 204,
+      "title": "chore(deps): bump the dev-dependencies group with 19 updates",
+      "kind": "review",
+      "detail": "chore(deps): bump the dev-dependencies group with 19 updates",
+      "guide": {
+        "action": "核对 Vite 升级是否与 #202 重复",
+        "reason": "本次更新 19 项开发依赖。两条 PR 都将 Vite 从 8.3.6 升至 8.4.4。",
+        "step": "对比 package.json 和锁文件。若 #204 已覆盖 #202 的全部改动，合入 #204 后就无需再合入 #202。",
+        "checks": "2 个文件 · 6 项通过 · 1 项跳过",
+        "target": "files",
+        "related": 202
+      },
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": "test1"
+    },
+    {
+      "id": "demo2",
+      "repo": "demo/Calendar",
+      "number": 81,
+      "title": "赛事报名时间",
+      "kind": "mention",
+      "detail": "提到了你 · 确认一下报名截止时间",
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": "test2"
+    },
+    {
+      "id": "demo3",
+      "repo": "demo/Training",
+      "number": 36,
+      "title": "练习记录导出",
+      "kind": "ci",
+      "detail": "检查失败 · Windows / unit tests",
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": "test3"
+    },
+    {
+      "id": "demo4",
+      "repo": "demo/Notes",
+      "number": 12,
+      "title": "更新快捷键",
+      "kind": "waiting",
+      "detail": "已有新提交，修改意见待复核",
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": ""
+    },
+    {
+      "id": "demo5",
+      "repo": "demo/Editor",
+      "number": 26,
+      "title": "更新菜单与图标",
+      "kind": "merged",
+      "detail": "更新菜单与图标",
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": ""
+    },
+    {
+      "id": "demo6",
+      "repo": "demo/Editor",
+      "number": 20,
+      "title": "合并重复需求",
+      "kind": "closed",
+      "detail": "合并重复需求",
+      "public": true,
+      "head": "demo",
+      "updated": "2026-07-08T00:00:00Z",
+      "event": ""
+    }
+  ]
+}

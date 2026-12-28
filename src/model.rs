@@ -10,8 +10,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Task {
+    #[serde(default = "crate::device::id")]
+    pub id: String,
     pub title: String,
     #[serde(default)]
     pub done: bool,
@@ -40,6 +42,10 @@ pub type Removed = Vec<(usize, Task)>;
 pub struct State {
     pub version: u32,
     pub tasks: Vec<Task>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<crate::account::Binding>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unsent: Vec<crate::account::Draft>,
     pub position: Option<(i32, i32)>,
     pub theme: Theme,
     pub compact: bool,
@@ -60,6 +66,8 @@ impl Default for State {
         Self {
             version: 1,
             tasks: vec![],
+            account: None,
+            unsent: vec![],
             position: None,
             theme: Theme::System,
             compact: true,
@@ -91,6 +99,7 @@ impl State {
         self.tasks.insert(
             i,
             Task {
+                id: crate::device::id(),
                 title,
                 done: false,
                 remind_at: None,
@@ -132,9 +141,10 @@ impl State {
     }
     pub fn restore(&mut self, removed: Removed) {
         for (i, t) in removed {
-            if t.event_key
-                .as_ref()
-                .is_some_and(|key| self.contains_event(key))
+            if self.tasks.iter().any(|item| item.id == t.id)
+                || t.event_key
+                    .as_ref()
+                    .is_some_and(|key| self.contains_event(key))
             {
                 continue;
             }
@@ -188,7 +198,7 @@ pub fn load(path: &Path) -> io::Result<State> {
     match fs::read(path) {
         Ok(bytes) => {
             let mut s: State = serde_json::from_slice(&bytes)?;
-            if s.version != 1 {
+            if !matches!(s.version, 1 | 2) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "数据版本不受支持",
@@ -203,6 +213,9 @@ pub fn load(path: &Path) -> io::Result<State> {
 }
 
 pub fn save(path: &Path, s: &State) -> io::Result<()> {
+    save_json(path, s)
+}
+pub fn save_json(path: &Path, s: &impl Serialize) -> io::Result<()> {
     let utf16 = |p: &Path| {
         p.as_os_str()
             .encode_wide()

@@ -132,6 +132,36 @@ fn populate(h: HANDLE) -> Result<()> {
 }
 fn main() -> Result<()> {
     let root = Path::new("target/release");
+    // On GNU, webview2-com-sys links the Microsoft loader dynamically. Use the
+    // exact loader staged by Cargo for this build, never a DLL from the system PATH.
+    #[cfg(target_env = "gnu")]
+    {
+        let mut loaders = Vec::new();
+        let build = root.join("build");
+        let nested = build.join("webview2-com-sys");
+        for dir in fs::read_dir(if nested.is_dir() { &nested } else { &build })? {
+            let dir = dir?;
+            if nested.is_dir()
+                || dir
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("webview2-com-sys-")
+            {
+                let path = dir.path().join("out/x64/WebView2Loader.dll");
+                if path.is_file() {
+                    loaders.push(fs::read(path)?);
+                }
+            }
+        }
+        loaders.sort();
+        loaders.dedup();
+        let [loader] = loaders.as_slice() else {
+            return Err(Error::other(
+                "Expected one WebView2 loader version. Clean and rebuild the release target.",
+            ));
+        };
+        fs::write(root.join("WebView2Loader.dll"), loader)?;
+    }
     let dest = root.join("DFACM-Reminders-x64.exe");
     fs::copy(root.join("dfacm-reminders.exe"), &dest)?;
     let file = dest

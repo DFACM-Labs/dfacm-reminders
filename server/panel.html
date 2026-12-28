@@ -1,0 +1,38 @@
+<style>
+#reminders{background:var(--df-surface,#fff);color:var(--df-text,#24365a);margin:16px 0;padding:clamp(14px,3vw,24px);border:1px solid var(--df-line,#d9e0f2);border-radius:20px;scroll-margin-top:70px}
+#reminders :is(header,form,.rm-row,.rm-tools){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#reminders h2{font-size:19px;margin:0 auto 0 0}
+#reminders :is(small,time,p){font-size:13px;color:var(--df-muted,#526085)}
+#reminders button,#reminders input{font:inherit;color:inherit;min-width:0;max-width:100%;border-radius:10px;border:1px solid var(--df-line,#d9e0f2);background:transparent;padding:6px 10px}
+#reminders :is(button,summary){cursor:pointer;font-size:14px}
+#reminders button:hover{background:var(--df-soft,#ebf1ff)}
+#reminders button[type=submit]{background:#475bbe;color:white;border-color:transparent}
+#reminders button:disabled{opacity:.6;cursor:wait}
+#reminders form{margin-top:14px}
+#reminders [name=title],#reminders .rm-text{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
+#reminders .rm-row{border-top:1px solid var(--df-line,#d9e0f2);padding:9px 0}
+#reminders input[type=checkbox]{width:18px;height:18px;accent-color:#657ae2}
+#reminders .rm-done{text-decoration:line-through;opacity:.65}
+#reminders time{display:block}
+#reminders [data-list]{max-height:330px;overflow:auto}
+#reminders details{margin-top:10px}
+#reminders :is(summary,.rm-tools,p){margin:8px 0}
+#reminders code{user-select:all;font:15px monospace;overflow-wrap:anywhere}
+#reminders [hidden]{display:none!important}
+</style>
+<section id="reminders" data-csrf="__CSRF__" aria-label="待办">
+  <header><h2>我的待办 <small data-count></small></h2><small>UID __UID__</small><button type="button" data-refresh>刷新</button></header>
+  <form>
+    <input name="title" maxlength="120" aria-label="待办标题" placeholder="添加一件要做的事" required>
+    <input name="at" aria-label="桌面提醒时间（可选）" type="datetime-local">
+    <button type="submit">添加</button><button type="button" data-cancel hidden>取消</button>
+  </form>
+  <p role="status">正在读取待办…</p>
+  <div data-list></div>
+  <details><summary>绑定电脑与管理设备</summary>
+    <p>在自己的电脑上，右键 DFACM 待办，选择“绑定 DFACM 账号”，粘贴配对码后按回车。配对码 5 分钟内有效，只能使用一次。请勿分享。</p>
+    <div class="rm-tools"><button type="button" data-pair>生成配对码</button><code></code><button type="button" data-rm-copy-code hidden>复制</button></div>
+    <p data-message role="status"></p><div data-devices></div>
+  </details>
+</section>
+<script>/*REMINDERS_JS*/</script>

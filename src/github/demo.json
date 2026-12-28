@@ -1,0 +1,209 @@
+{
+  "version": 2,
+  "viewer": "preview",
+  "at": 1,
+  "partial": false,
+  "items": [
+    {
+      "id": "demo495:confirm",
+      "number": 495,
+      "repo": "plait-board/drawnix",
+      "title": "双端箭头与线宽",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "confirm",
+      "detail": "全部改动和 AI 辅助部分的声明均未勾选。",
+      "guide": {
+        "action": "逐条核对作者声明",
+        "reason": "全部改动和 AI 辅助部分的声明均未勾选。",
+        "step": "分开调整两端箭头，撤销再重做，刷新后核对比例。确认自己能解释和维护改动后，再到原 PR 勾选。",
+        "target": "conversation",
+        "related": null,
+        "checks": "本人确认 · 2 项未勾选"
+      },
+      "group": "a677c706e9ef584842533bb2",
+      "event": "a4ab6c41f475738df0d084f2"
+    },
+    {
+      "id": "demo496:confirm",
+      "number": 496,
+      "repo": "plait-board/drawnix",
+      "title": "文本对齐和预览",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "confirm",
+      "detail": "全部改动和 AI 辅助部分的声明均未勾选。",
+      "guide": {
+        "action": "逐条核对作者声明",
+        "reason": "全部改动和 AI 辅助部分的声明均未勾选。",
+        "step": "切换预览和编辑，核对原文与对齐方式是否保留。确认自己能解释和维护改动后，再到原 PR 勾选。",
+        "target": "conversation",
+        "related": null,
+        "checks": "本人确认 · 2 项未勾选"
+      },
+      "group": "a677c706e9ef584842533bb2",
+      "event": "a4ab6c41f475738df0d084f2"
+    },
+    {
+      "id": "demo497:confirm",
+      "number": 497,
+      "repo": "plait-board/drawnix",
+      "title": "可编辑图形库",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "confirm",
+      "detail": "全部改动和 AI 辅助部分的声明均未勾选。",
+      "guide": {
+        "action": "逐条核对作者声明",
+        "reason": "全部改动和 AI 辅助部分的声明均未勾选。",
+        "step": "插入组合图形，修改其中一项，核对其他图形是否受影响。确认自己能解释和维护改动后，再到原 PR 勾选。",
+        "target": "conversation",
+        "related": null,
+        "checks": "本人确认 · 2 项未勾选"
+      },
+      "group": "a677c706e9ef584842533bb2",
+      "event": "a4ab6c41f475738df0d084f2"
+    },
+    {
+      "id": "demo202:obsolete",
+      "number": 202,
+      "repo": "11suixing11/mindnotes-pro",
+      "title": "Vite 升级",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "obsolete",
+      "detail": "Vite 升级与 main 冲突。该分支已删除 npm 清单和锁文件。",
+      "guide": {
+        "action": "决定是否关闭旧版依赖 PR",
+        "reason": "Vite 升级与 main 冲突。该分支已删除 npm 清单和锁文件。",
+        "step": "先确认旧版是否还维护。若已停更，可关闭此 PR。若仍维护，改在旧版分支核对升级。",
+        "target": "conversation",
+        "related": null,
+        "checks": "合并冲突 · 旧基准 90e7f50 → 2872a5c"
+      },
+      "group": "d948fdc2ba7f1f5fd8c59600",
+      "event": "ea600812ed0c3a8b00f4c2dc"
+    },
+    {
+      "id": "demo203:obsolete",
+      "number": 203,
+      "repo": "11suixing11/mindnotes-pro",
+      "title": "React 类型",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "obsolete",
+      "detail": "React 类型升级与 main 冲突。该分支已删除 npm 清单和锁文件。",
+      "guide": {
+        "action": "决定是否关闭旧版依赖 PR",
+        "reason": "React 类型升级与 main 冲突。该分支已删除 npm 清单和锁文件。",
+        "step": "先确认旧版是否还维护。若已停更，可关闭此 PR。若仍维护，改在旧版分支核对升级。",
+        "target": "conversation",
+        "related": null,
+        "checks": "合并冲突 · 旧基准 90e7f50 → 2872a5c"
+      },
+      "group": "d948fdc2ba7f1f5fd8c59600",
+      "event": "ea600812ed0c3a8b00f4c2dc"
+    },
+    {
+      "id": "demo204:obsolete",
+      "number": 204,
+      "repo": "11suixing11/mindnotes-pro",
+      "title": "19 项开发依赖",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "obsolete",
+      "detail": "19 项依赖升级与 main 冲突。该分支已删除 npm 清单和锁文件。",
+      "guide": {
+        "action": "决定是否关闭旧版依赖 PR",
+        "reason": "19 项依赖升级与 main 冲突。该分支已删除 npm 清单和锁文件。",
+        "step": "先确认旧版是否还维护。若已停更，可关闭此 PR。若仍维护，改在旧版分支核对升级。",
+        "target": "conversation",
+        "related": null,
+        "checks": "合并冲突 · 旧基准 90e7f50 → 2872a5c"
+      },
+      "group": "d948fdc2ba7f1f5fd8c59600",
+      "event": "ea600812ed0c3a8b00f4c2dc"
+    },
+    {
+      "id": "demo495:upstream",
+      "number": 495,
+      "repo": "plait-board/drawnix",
+      "title": "双端箭头与线宽",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "upstream",
+      "detail": "Playwright 1.59.1 无法在 Ubuntu 26.04 安装 Chromium。",
+      "guide": {
+        "action": "跟踪 Playwright 安装修复",
+        "reason": "Playwright 1.59.1 无法在 Ubuntu 26.04 安装 Chromium。",
+        "step": "提案将运行环境固定到 Ubuntu 24.04。合入后再核对分支，必要时同步并重跑检查。",
+        "target": "checks",
+        "related": 489,
+        "checks": "等上游 · Install Playwright 失败"
+      },
+      "group": "f69aee3db1eb164ff61c0489",
+      "event": ""
+    },
+    {
+      "id": "demo496:upstream",
+      "number": 496,
+      "repo": "plait-board/drawnix",
+      "title": "文本对齐和预览",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "upstream",
+      "detail": "Playwright 1.59.1 无法在 Ubuntu 26.04 安装 Chromium。",
+      "guide": {
+        "action": "跟踪 Playwright 安装修复",
+        "reason": "Playwright 1.59.1 无法在 Ubuntu 26.04 安装 Chromium。",
+        "step": "提案将运行环境固定到 Ubuntu 24.04。合入后再核对分支，必要时同步并重跑检查。",
+        "target": "checks",
+        "related": 489,
+        "checks": "等上游 · Install Playwright 失败"
+      },
+      "group": "f69aee3db1eb164ff61c0489",
+      "event": ""
+    },
+    {
+      "id": "demo497:upstream",
+      "number": 497,
+      "repo": "plait-board/drawnix",
+      "title": "可编辑图形库",
+      "head": "demo",
+      "updated": "2026-12-27T21:00:00Z",
+      "public": true,
+      "kind": "upstream",
+      "detail": "Playwright 1.59.1 无法在 Ubuntu 26.04 安装 Chromium。",
+      "guide": {
+        "action": "跟踪 Playwright 安装修复",
+        "reason": "Playwright 1.59.1 无法在 Ubuntu 26.04 安装 Chromium。",
+        "step": "提案将运行环境固定到 Ubuntu 24.04。合入后再核对分支，必要时同步并重跑检查。",
+        "target": "checks",
+        "related": 489,
+        "checks": "等上游 · Install Playwright 失败"
+      },
+      "group": "f69aee3db1eb164ff61c0489",
+      "event": ""
+    },
+    {
+      "id": "done",
+      "number": 7,
+      "repo": "demo/editor",
+      "title": "菜单",
+      "detail": "快捷操作",
+      "kind": "merged",
+      "event": "",
+      "head": "demo",
+      "updated": "demo",
+      "public": true
+    }
+  ]
+}

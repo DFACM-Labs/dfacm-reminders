@@ -9,6 +9,8 @@ use windows_sys::Win32::{
 };
 #[derive(PartialEq)]
 pub struct Hint {
+    left: i32,
+    right: i32,
     top: i32,
     bottom: i32,
     text: Vec<u16>,
@@ -16,10 +18,17 @@ pub struct Hint {
 impl Hint {
     pub fn new(top: i32, bottom: i32, text: &str) -> Self {
         Self {
+            left: 19,
+            right: 307,
             top,
             bottom,
             text: wide(text),
         }
+    }
+    pub fn horizontal(mut self, left: i32, right: i32) -> Self {
+        self.left = left;
+        self.right = right;
+        self
     }
 }
 pub struct Tips {
@@ -89,9 +98,9 @@ impl Tips {
             for (i, hint) in self.hints.iter_mut().enumerate() {
                 info.uId = i + 1;
                 info.rect = RECT {
-                    left: dip(19),
+                    left: dip(hint.left),
                     top: dip(hint.top),
-                    right: dip(307),
+                    right: dip(hint.right),
                     bottom: dip(hint.bottom),
                 };
                 info.lpszText = hint.text.as_mut_ptr();

@@ -67,6 +67,18 @@ impl Notifications {
             true
         }
     }
+    pub fn github(&mut self, hwnd: HWND, count: usize) -> bool {
+        if self.visible.is_some() || self.retry.is_some() {
+            return false;
+        }
+        let title = format!("GitHub · {count} 项稍后提醒");
+        if self.show(hwnd, &title, "请打开桌面待办的 GitHub 面板查看。") {
+            true
+        } else {
+            self.retry = Some(Instant::now());
+            false
+        }
+    }
     pub fn check(&mut self, hwnd: HWND, tasks: &mut [Task], now: i64) -> bool {
         if self
             .visible

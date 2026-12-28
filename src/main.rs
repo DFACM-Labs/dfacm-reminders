@@ -1,13 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(unsafe_op_in_unsafe_fn)]
+mod account;
 mod calendar;
 mod clock;
+mod codex;
+mod device;
 mod draw;
+mod github;
 mod glass;
+mod http;
 mod model;
 mod notify;
 mod startup;
 mod tips;
+mod workspace;
 
 use draw::{Art, Layout, View, W};
 use model::{State, Theme};
@@ -26,7 +32,7 @@ use windows_sys::Win32::{
         Controls::{EM_SETLIMITTEXT, EM_SETSEL},
         HiDpi::*,
         Input::{Ime::*, KeyboardAndMouse::*},
-        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW},
         WindowsAndMessaging::*,
     },
 };
@@ -35,6 +41,7 @@ const NAME: &str = "DFACM.Reminders.Widget.1";
 const SUBMIT: u32 = WM_APP + 1;
 const CANCEL: u32 = WM_APP + 2;
 const EDIT_LOST: u32 = WM_APP + 3;
+const OPEN_WORKSPACE: u32 = WM_APP + 4;
 const SHELL_MS: u32 = 350;
 const MENU_LIGHT: usize = 101;
 const MENU_DARK: usize = 102;
@@ -54,6 +61,25 @@ const MENU_GLASS: usize = 115;
 const MENU_UNDO: usize = 116;
 const MENU_REFRESH: usize = 117;
 const MENU_STARTUP: usize = 118;
+const MENU_WORKBENCH: usize = 119;
+const MENU_PAIR: usize = 120;
+const MENU_SYNC: usize = 121;
+const MENU_IMPORT: usize = 122;
+const MENU_UNBIND: usize = 123;
+const MENU_CODEX: usize = 124;
+const MENU_CODEX_REFRESH: usize = 125;
+const MENU_CODEX_SPLIT: usize = 126;
+const MENU_GITHUB: usize = 127;
+const MENU_GH_REFRESH: usize = 128;
+const MENU_GH_PAUSE: usize = 129;
+const MENU_GH_ACK: usize = 130;
+const MENU_GH_AI: usize = 131;
+const MENU_GH_ALARM: usize = 132;
+const MENU_GH_LINK: usize = 133;
+const MENU_GH_ARCHIVE: usize = 134;
+const MENU_GH_RELATED: usize = 135;
+const MENU_MAIN: usize = 136;
+const MENU_CODEX_LINK: usize = 300;
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -84,6 +110,7 @@ fn has_arg(s: &str) -> bool {
 
 struct App {
     hwnd: HWND,
+    workspace: workspace::Session,
     edit: HWND,
     font: HFONT,
     edit_brush: HBRUSH,
@@ -91,6 +118,11 @@ struct App {
     setting_time: bool,
     time_error: bool,
     calendar: calendar::Calendar,
+    codex: codex::Panel,
+    github: github::Panel,
+    sync: account::Sync,
+    entering_code: bool,
+    in_menu: bool,
     notifications: notify::Notifications,
     last_tick: i64,
     removed: model::Removed,
@@ -222,7 +254,36 @@ impl App {
         }
         let layout = self.layout();
         let mut hints = Vec::new();
-        if self.calendar.open {
+        if self.github.open {
+            if let Some(entry) = self.github.selected() {
+                hints.push(tips::Hint::new(layout.start, layout.input, &entry.tip()));
+            } else {
+                for (i, e) in self
+                    .github
+                    .items()
+                    .iter()
+                    .skip(self.github.scroll)
+                    .take(layout.calendar_rows())
+                    .enumerate()
+                {
+                    let y = layout.start + i as i32 * 43;
+                    let info = format!("{}\r\n{}", self.github.row_info(e), e.tip());
+                    hints.push(tips::Hint::new(y, y + 43, &info));
+                }
+            }
+        } else if self.codex.open {
+            for (idx, task) in self
+                .codex
+                .items
+                .iter()
+                .skip(self.codex.scroll)
+                .take(layout.calendar_rows())
+                .enumerate()
+            {
+                let y = layout.start + idx as i32 * 43;
+                hints.push(tips::Hint::new(y, y + 43, &task.detail()));
+            }
+        } else if self.calendar.open {
             if self.calendar.loading() || self.calendar.error.is_some() {
                 return hints;
             }
@@ -244,6 +305,12 @@ impl App {
                 hints.push(tips::Hint::new(y, y + 43, &text));
             }
         } else {
+            if !self.sync.pairing {
+                hints.push(
+                    tips::Hint::new(layout.start - 32, layout.start, "打开主界面")
+                        .horizontal(119, 151),
+                );
+            }
             for (idx, t) in self
                 .data
                 .tasks
@@ -285,8 +352,21 @@ impl App {
             muted: self.muted,
             editing: !self.edit.is_null(),
             setting_time: self.setting_time,
+            account_title: if self.entering_code {
+                Some("粘贴配对码并按回车")
+            } else if self.sync.pairing {
+                Some("正在绑定账号…")
+            } else if self.data.account.is_some() && self.sync.failed {
+                Some("待办 · 同步失败")
+            } else if self.data.account.is_some() {
+                Some("待办")
+            } else {
+                None
+            },
             time_error: self.time_error,
             calendar: &self.calendar,
+            codex: &self.codex,
+            github: &self.github,
             scroll: self.scroll,
             hover: self.hover,
             failed: self.failed,
@@ -301,35 +381,162 @@ impl App {
     fn tick(&mut self) {
         self.update_shell();
         let mut redraw = self.calendar.poll();
+        if !self.in_menu {
+            redraw |= !self.sample
+                && self.codex.poll(
+                    self.layout().calendar_rows(),
+                    self.workspace.reading_codex(),
+                );
+            redraw |= self.github.poll(self.layout().calendar_rows());
+        }
+        if self.path.is_some()
+            && !self.failed
+            && !self.in_menu
+            && self.edit.is_null()
+            && self.movement.is_none()
+            && self.drag.is_none()
+        {
+            let pairing = self.sync.pairing;
+            let syncing = self.sync.busy();
+            let was_failed = self.sync.failed;
+            let updated = self.sync.tick(&mut self.data);
+            redraw |= self.sync.failed != was_failed;
+            redraw |= self.sync.busy() != syncing;
+            if self.sync.expired {
+                self.data.detach();
+                self.sync = account::Sync::default();
+                self.switch_list();
+                popup(
+                    self.hwnd,
+                    "设备授权已失效，已恢复本机清单。重新绑定同一账号可继续同步未上传的改动。",
+                );
+            } else if pairing && !self.sync.pairing {
+                if updated {
+                    self.switch_list();
+                    let uid = self.data.account.as_ref().unwrap().uid;
+                    let msg = format!(
+                        "已绑定 DFACM 账号 UID {uid}。现在显示待办。\n本机清单仍保留，可右键选择“导入本机待办”。"
+                    );
+                    unsafe {
+                        MessageBoxW(
+                            self.hwnd,
+                            wide(&msg).as_ptr(),
+                            wide("绑定成功").as_ptr(),
+                            MB_OK | MB_ICONINFORMATION,
+                        );
+                    }
+                } else {
+                    self.paint();
+                    popup(self.hwnd, &format!("无法绑定账号。{}", self.sync.status));
+                }
+            } else if updated {
+                self.hover = None;
+                self.commit();
+            }
+        }
         let now = clock::now();
         if now != self.last_tick {
             if self.last_tick / 60 != now / 60 || now < self.last_tick {
-                if self.calendar.open {
+                if self.calendar.open || self.workspace.showing_calendar() {
                     self.calendar.expire(now, self.layout().calendar_rows());
                 }
-                redraw |=
-                    self.calendar.open || self.data.tasks.iter().any(|t| t.remind_at.is_some());
+                redraw |= self.workspace.visible()
+                    || self.github.open
+                    || self.calendar.open
+                    || self.data.tasks.iter().any(|t| t.remind_at.is_some());
             }
             self.last_tick = now;
-            if self
-                .notifications
-                .check(self.hwnd, &mut self.data.tasks, now)
+            if !self.sample
+                && self
+                    .notifications
+                    .check(self.hwnd, &mut self.data.tasks, now)
             {
                 self.commit();
                 return;
             }
+            redraw |= self.github.notify(self.hwnd, &mut self.notifications, now);
         }
         if redraw {
             self.paint();
+            self.publish();
         }
     }
+    fn github_page(&mut self) {
+        self.hover = None;
+        self.stop_motion();
+        self.calendar.open = false;
+        self.leave_codex();
+        if self.github.open {
+            self.github.close()
+        } else {
+            self.github.open = true;
+            if !self.github.paused()
+                && (self.github.stale
+                    || self.github.synced == 0
+                    || clock::now() - self.github.synced >= 60)
+            {
+                self.github.refresh();
+            }
+        }
+        self.paint();
+    }
+    fn github_home_hit(&self, x: i32, y: i32) -> bool {
+        self.edit.is_null()
+            && !self.codex.open
+            && !self.calendar.open
+            && !self.github.open
+            && !self.sync.pairing
+            && self.layout().github_hit(x, y)
+    }
+    fn workspace_hit(&self, x: i32, y: i32) -> bool {
+        self.edit.is_null()
+            && !self.codex.open
+            && !self.calendar.open
+            && !self.github.open
+            && !self.sync.pairing
+            && self.layout().workspace_hit(x, y)
+    }
+    fn leave_codex(&mut self) {
+        if self.workspace.reading_codex() {
+            self.codex.open = false;
+            self.codex.scroll = 0;
+        } else {
+            self.codex = codex::Panel::default();
+        }
+    }
+    fn load_codex(&mut self) {
+        if self.sample {
+            self.codex.items = codex::examples();
+        } else {
+            self.codex.refresh();
+        }
+    }
+    fn codex_page(&mut self, refresh: bool) {
+        self.github.close();
+        self.hover = None;
+        self.stop_motion();
+        self.calendar.open = false;
+        if self.codex.open && !refresh {
+            self.leave_codex();
+        } else {
+            self.codex.open = true;
+            self.load_codex();
+        }
+        self.paint();
+    }
     fn calendar_page(&mut self, refresh: bool) {
+        self.github.close();
+        self.leave_codex();
         self.hover = None;
         self.stop_motion();
         if self.calendar.open && !refresh {
             self.calendar.open = false;
         } else {
-            self.calendar.show(refresh);
+            self.calendar.open = true;
+            self.calendar.scroll = 0;
+            if !self.sample {
+                self.calendar.fetch(refresh, self.layout().calendar_rows());
+            }
         }
         self.paint();
     }
@@ -351,14 +558,29 @@ impl App {
             }
         }
     }
+    fn switch_list(&mut self) {
+        self.workspace.switch_list();
+        self.github.close();
+        self.removed.clear();
+        self.hover = None;
+        self.scroll = 0;
+        self.calendar.open = false;
+        self.leave_codex();
+        self.notifications.hide(self.hwnd);
+        self.commit();
+    }
     fn commit(&mut self) {
         self.scroll = self
             .scroll
             .min(self.data.tasks.len().saturating_sub(self.layout().rows));
         if let Some(p) = &self.path {
             self.failed = model::save(p, &self.data).is_err();
+            if !self.failed {
+                self.sync.changed(&self.data);
+            }
         }
         self.paint();
+        self.publish();
     }
     fn dip(&self, v: i32) -> i32 {
         (v as f32 * self.scale).round() as i32
@@ -371,7 +593,7 @@ impl App {
         )
     }
     fn index(&self, x: i32, y: i32) -> Option<usize> {
-        if self.calendar.open {
+        if self.calendar.open || self.codex.open || self.github.open {
             return None;
         }
         let i = self.scroll + self.layout().row(x, y)?;
@@ -421,6 +643,7 @@ impl App {
         }
     }
     fn clear_editor(&mut self) {
+        self.entering_code = false;
         unsafe {
             if self.edit.is_null() {
                 return;
@@ -447,6 +670,8 @@ impl App {
             }
             let r = rect(self.hwnd);
             self.calendar.open = false;
+            self.github.close();
+            self.leave_codex();
             self.editing_row = index;
             self.setting_time = time;
             self.time_error = false;
@@ -454,7 +679,14 @@ impl App {
                 WS_EX_TOOLWINDOW,
                 wide("EDIT").as_ptr(),
                 null(),
-                WS_POPUP | ES_AUTOHSCROLL as u32 | WS_VISIBLE,
+                WS_POPUP
+                    | ES_AUTOHSCROLL as u32
+                    | WS_VISIBLE
+                    | if self.entering_code {
+                        ES_PASSWORD as u32
+                    } else {
+                        0
+                    },
                 r.left + self.dip(34),
                 r.top + self.dip(self.layout().input + 9),
                 self.dip(230),
@@ -466,6 +698,7 @@ impl App {
             );
             if self.edit.is_null() {
                 self.setting_time = false;
+                self.entering_code = false;
                 return;
             }
             self.font = CreateFontW(
@@ -521,6 +754,15 @@ impl App {
             let mut b = [0u16; 256];
             let n = GetWindowTextW(self.edit, b.as_mut_ptr(), b.len() as i32).max(0) as usize;
             let text = String::from_utf16_lossy(&b[..n]);
+            if self.entering_code {
+                self.clear_editor();
+                if !text.trim().is_empty() {
+                    self.sync.pair(text.trim().to_ascii_lowercase());
+                }
+                self.paint();
+                self.update_shell();
+                return;
+            }
             if self.setting_time {
                 let at = clock::parse_input(&text, clock::now());
                 if at.is_none() && GetFocus() == self.edit {
@@ -643,6 +885,22 @@ unsafe extern "system" fn editor_proc(
 }
 const WM_REFLECT_CTLCOLOREDIT: u32 = WM_USER + 0x1d0;
 
+unsafe fn open_github(hwnd: HWND, link: github::Link) {
+    if let Some(Some(url)) = app(|a| a.github.selected().and_then(|e| e.link(link)))
+        && ShellExecuteW(
+            hwnd,
+            wide("open").as_ptr(),
+            wide(&url).as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        ) as isize
+            <= 32
+    {
+        popup(hwnd, &format!("无法打开浏览器，请访问 {url}"));
+    }
+}
+
 unsafe fn menu(hwnd: HWND, l: LPARAM) {
     let (x, y) = signed(l);
     let mut p = POINT { x, y };
@@ -651,28 +909,32 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
     }
     let mut pos = p;
     ScreenToClient(hwnd, &mut pos);
-    let Some((theme, compact, done, index, calendar, glass, undo, task, live)) = app(|a| {
-        if !a.edit.is_null() {
-            a.submit();
-        }
-        if !a.edit.is_null() {
-            a.clear_editor();
-            a.paint();
-        }
-        let ratio = a.scale;
-        let idx = a.index((pos.x as f32 / ratio) as i32, (pos.y as f32 / ratio) as i32);
-        (
-            a.data.theme,
-            a.data.compact,
-            a.data.tasks.len() != a.data.pending(),
-            idx,
-            a.calendar.open,
-            a.data.glass,
-            !a.removed.is_empty(),
-            idx.and_then(|i| a.data.tasks.get(i)).cloned(),
-            a.glass.is_some(),
-        )
-    }) else {
+    let Some((theme, compact, done, index, calendar, codex, github, glass, undo, task, live)) =
+        app(|a| {
+            if !a.edit.is_null() {
+                a.submit();
+            }
+            if !a.edit.is_null() {
+                a.clear_editor();
+                a.paint();
+            }
+            let ratio = a.scale;
+            let idx = a.index((pos.x as f32 / ratio) as i32, (pos.y as f32 / ratio) as i32);
+            (
+                a.data.theme,
+                a.data.compact,
+                a.data.tasks.len() != a.data.pending(),
+                idx,
+                a.calendar.open,
+                a.codex.open,
+                a.github.open,
+                a.data.glass,
+                !a.removed.is_empty(),
+                idx.and_then(|i| a.data.tasks.get(i)).cloned(),
+                a.glass.is_some(),
+            )
+        })
+    else {
         return;
     };
     let menu = CreatePopupMenu();
@@ -682,7 +944,122 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
     let add = |id, flags, s: &str| {
         AppendMenuW(menu, flags, id, wide(s).as_ptr());
     };
-    if calendar {
+    let mut links = Vec::new();
+    add(MENU_MAIN, MF_STRING, "打开主界面");
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    if github {
+        app(|a| {
+            let g = &a.github;
+            if let Some(e) = g.selected() {
+                add(MENU_GH_LINK, MF_STRING, "在 GitHub 打开原 PR");
+                if let Some(other) = e.related() {
+                    let label = if e.kind == github::Kind::Upstream {
+                        format!("打开上游修复 #{other}")
+                    } else {
+                        format!("对照 #{other} 的改动")
+                    };
+                    add(MENU_GH_RELATED, MF_STRING, &label);
+                }
+                if e.actionable() {
+                    add(
+                        MENU_GH_ACK,
+                        MF_STRING,
+                        if g.acknowledged(e) {
+                            "重新标为待处理"
+                        } else {
+                            "本机标为已处理"
+                        },
+                    );
+                    add(
+                        MENU_GH_ALARM,
+                        MF_STRING,
+                        if g.alarm(e).is_some() {
+                            "取消稍后提醒"
+                        } else {
+                            "30 分钟后提醒"
+                        },
+                    );
+                }
+                if !e.archived() && e.public && a.path.is_some() {
+                    add(
+                        MENU_GH_AI,
+                        if g.loading() || g.stale {
+                            MF_GRAYED
+                        } else {
+                            MF_STRING
+                        },
+                        "用 AI 提炼公开评审意见…",
+                    );
+                }
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            }
+            add(MENU_GITHUB, MF_STRING, "返回待办事项");
+            add(
+                MENU_GH_ARCHIVE,
+                MF_STRING,
+                if g.archive {
+                    "查看开放的 PR"
+                } else {
+                    "查看近期归档"
+                },
+            );
+            if a.path.is_some() {
+                add(
+                    MENU_GH_REFRESH,
+                    if g.loading() { MF_GRAYED } else { MF_STRING },
+                    "刷新 GitHub",
+                );
+                add(
+                    MENU_GH_PAUSE,
+                    if g.paused() { MF_STRING } else { MF_CHECKED },
+                    "每 5 分钟自动刷新 GitHub",
+                );
+            }
+        });
+    } else if codex {
+        app(|a| {
+            let x = (pos.x as f32 / a.scale) as i32;
+            let y = (pos.y as f32 / a.scale) as i32;
+            if let Some(row) = a.layout().calendar_row(x, y)
+                && let Some(entry) = a.codex.items.get(a.codex.scroll + row)
+            {
+                let group = &entry.group;
+                if !group.choices.is_empty() {
+                    let submenu = CreatePopupMenu();
+                    if !submenu.is_null() {
+                        for target in &group.choices {
+                            let label = target.label.replace('&', "&&");
+                            if AppendMenuW(
+                                submenu,
+                                MF_STRING,
+                                MENU_CODEX_LINK + links.len(),
+                                wide(&label).as_ptr(),
+                            ) != 0
+                            {
+                                links.push((group.id.clone(), target.id.clone()));
+                            }
+                        }
+                        if AppendMenuW(
+                            menu,
+                            MF_POPUP,
+                            submenu as usize,
+                            wide("续接到已有任务").as_ptr(),
+                        ) == 0
+                        {
+                            DestroyMenu(submenu);
+                        }
+                    }
+                }
+                if group.count > 1 {
+                    add(MENU_CODEX_SPLIT, MF_STRING, "拆为独立任务");
+                    links.push((group.id.clone(), String::new()));
+                }
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            }
+        });
+        add(MENU_CODEX, MF_STRING, "返回待办事项");
+        add(MENU_CODEX_REFRESH, MF_STRING, "刷新 Codex 进度");
+    } else if calendar {
         add(MENU_CALENDAR, MF_STRING, "返回待办事项");
         add(MENU_REFRESH, MF_STRING, "刷新赛事日历");
     } else {
@@ -715,6 +1092,8 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
             AppendMenuW(menu, MF_SEPARATOR, 0, null());
         }
         add(MENU_ADD, MF_STRING, "添加待办");
+        add(MENU_CODEX, MF_STRING, "Codex 任务进度（仅本机）");
+        add(MENU_GITHUB, MF_STRING, "GitHub 协作（仅本机）");
         add(MENU_CALENDAR, MF_STRING, "DFACM 赛事日历");
         if undo {
             add(MENU_UNDO, MF_STRING, "撤销上次删除");
@@ -770,6 +1149,39 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
             },
         );
     }
+    app(|a| {
+        a.in_menu = true;
+        if a.path.is_none() {
+            return;
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        add(MENU_WORKBENCH, MF_STRING, "打开 DFACM 工作台…");
+        if let Some(b) = &a.data.account {
+            add(
+                0,
+                MF_GRAYED,
+                &format!("UID {} · 电脑 {} · {}", b.uid, b.device, a.sync.status),
+            );
+            add(
+                MENU_SYNC,
+                if a.sync.busy() { MF_GRAYED } else { MF_STRING },
+                "立即同步",
+            );
+            if !b.local.is_empty() {
+                add(
+                    MENU_IMPORT,
+                    MF_STRING,
+                    &format!("导入本机待办（{} 项）…", b.local.len()),
+                );
+            }
+            add(MENU_UNBIND, MF_STRING, "解除绑定…");
+        } else if a.sync.pairing {
+            add(0, MF_GRAYED, "正在绑定账号…");
+        } else {
+            add(MENU_PAIR, MF_STRING, "绑定 DFACM 账号（输入配对码）…");
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    });
     add(MENU_EXIT, MF_STRING, "退出 DFACM 待办");
     SetForegroundWindow(hwnd);
     let cmd = TrackPopupMenu(
@@ -783,6 +1195,121 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
     ) as usize;
     DestroyMenu(menu);
     match cmd {
+        MENU_MAIN => {
+            PostMessageW(hwnd, OPEN_WORKSPACE, 0, 0);
+        }
+        MENU_CODEX_SPLIT | MENU_CODEX_LINK.. => {
+            let selection = if cmd == MENU_CODEX_SPLIT {
+                links.last().filter(|(_, id)| id.is_empty())
+            } else {
+                links.get(cmd - MENU_CODEX_LINK)
+            };
+            if let Some((id, previous)) = selection {
+                if let Err(error) = codex::continuity::save(id, previous) {
+                    popup(hwnd, &format!("无法保存任务关联。{error}"));
+                } else {
+                    app(|a| {
+                        a.codex = codex::Panel::default();
+                        a.codex_page(true);
+                    });
+                }
+            }
+        }
+        MENU_GITHUB => {
+            app(|a| a.github_page());
+        }
+        MENU_GH_LINK => open_github(hwnd, github::Link::Original),
+        MENU_GH_RELATED => open_github(hwnd, github::Link::Related),
+        MENU_GH_AI => {
+            let prompt = concat!(
+                "将这条公开 PR 的标题、近期评论、评审意见、相关文件路径及失败检查名称",
+                "发给你配置的 Codex 服务。可能产生费用。\n",
+                "仅本次调用，不会向 GitHub 发送消息。继续吗？"
+            );
+            if MessageBoxW(
+                hwnd,
+                wide(prompt).as_ptr(),
+                wide("提炼公开评审意见").as_ptr(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            ) == IDYES
+            {
+                app(|a| {
+                    a.github.explain();
+                    a.paint();
+                });
+            }
+        }
+        MENU_GH_PAUSE | MENU_GH_ARCHIVE | MENU_GH_REFRESH | MENU_GH_ACK | MENU_GH_ALARM => {
+            app(|a| {
+                match cmd {
+                    MENU_GH_PAUSE => a.github.toggle_pause(),
+                    MENU_GH_ARCHIVE => a.github.toggle_archive(),
+                    MENU_GH_REFRESH => a.github.refresh(),
+                    _ => a.github.toggle_mark(cmd == MENU_GH_ALARM),
+                }
+                a.hover = None;
+                a.paint();
+            });
+        }
+        MENU_WORKBENCH => {
+            if ShellExecuteW(
+                hwnd,
+                wide("open").as_ptr(),
+                wide("https://dfacm.xyz/workbench#reminders").as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            ) as isize
+                <= 32
+            {
+                popup(hwnd, "请在浏览器打开 https://dfacm.xyz/workbench#reminders");
+            }
+        }
+        MENU_PAIR => {
+            app(|a| {
+                a.entering_code = true;
+                a.open_editor(None, false);
+            });
+        }
+        MENU_SYNC => {
+            app(|a| a.sync.now());
+        }
+        MENU_IMPORT | MENU_UNBIND => {
+            let Some(Some(uid)) = app(|a| a.data.account.as_ref().map(|b| b.uid)) else {
+                return;
+            };
+            let msg = if cmd == MENU_IMPORT {
+                format!(
+                    "将本机清单复制到 DFACM 账号 UID {uid} 并上传？\n包括已完成项、提醒时间和已导入赛事。本机原件会保留。"
+                )
+            } else {
+                format!(
+                    "解除 UID {uid} 的绑定并恢复本机清单？\n云端待办不会删除。未同步改动留在本机，重新绑定此账号后继续同步。离线时可在工作台撤销设备授权。"
+                )
+            };
+            if MessageBoxW(
+                hwnd,
+                wide(&msg).as_ptr(),
+                wide("DFACM 待办").as_ptr(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            ) == IDYES
+            {
+                app(|a| {
+                    if cmd == MENU_IMPORT {
+                        a.data.import_local();
+                        a.commit();
+                    } else {
+                        let binding = a.data.account.clone();
+                        a.sync = account::Sync::default();
+                        a.data.detach();
+                        a.switch_list();
+                        if let Some(b) = binding {
+                            b.revoke();
+                        }
+                    }
+                });
+            }
+        }
         MENU_STARTUP => {
             if let Some(std::result::Result::Ok(was_enabled)) = startup_enabled
                 && let Err(error) = startup::configure(Some(!was_enabled))
@@ -795,6 +1322,9 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
         }
         MENU_ADD | MENU_EDIT | MENU_TIME => {
             app(|a| a.open_editor(if cmd == MENU_ADD { None } else { index }, cmd == MENU_TIME));
+        }
+        MENU_CODEX | MENU_CODEX_REFRESH => {
+            app(|a| a.codex_page(cmd == MENU_CODEX_REFRESH));
         }
         MENU_CALENDAR | MENU_REFRESH => {
             app(|a| a.calendar_page(cmd == MENU_REFRESH));
@@ -827,6 +1357,13 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
             app(|a| {
                 a.data.compact = cmd == MENU_COMPACT;
                 a.calendar.expire(clock::now(), a.layout().calendar_rows());
+                a.github.clamp_scroll(a.layout().calendar_rows());
+                a.codex.scroll = a.codex.scroll.min(
+                    a.codex
+                        .items
+                        .len()
+                        .saturating_sub(a.layout().calendar_rows()),
+                );
                 a.hover = None;
                 let r = rect(hwnd);
                 a.set_position(r.left, r.top, false);
@@ -855,10 +1392,18 @@ unsafe fn menu(hwnd: HWND, l: LPARAM) {
         }
         _ => {}
     }
+    app(|a| {
+        a.in_menu = false;
+        a.publish();
+    });
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
+        OPEN_WORKSPACE => {
+            workspace::show(hwnd);
+            return 0;
+        }
         WM_MOUSEACTIVATE => {
             let add = app(|a| {
                 let mut p = std::mem::zeroed::<POINT>();
@@ -894,20 +1439,73 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             return 0;
         }
         WM_LBUTTONDOWN => {
+            let mut details = None;
+            let mut open_pr = None;
             app(|a| {
                 a.stop_motion();
                 let (x, y) = a.mouse(l);
                 let layout = a.layout();
-                if layout.add_hit(x, y) {
+                if a.workspace_hit(x, y) {
+                    PostMessageW(hwnd, OPEN_WORKSPACE, 0, 0);
+                } else if a.github_home_hit(x, y) {
+                    a.github_page();
+                } else if a.github.open
+                    && let Some(forward) = layout.member_hit(x, y)
+                    && a.github.position().is_some()
+                {
+                    a.github.switch(forward);
+                    a.hover = None;
+                    a.paint();
+                } else if a.github.open && layout.add_hit(x, y) {
+                    if x < draw::GH_MIDDLE {
+                        a.github.back()
+                    } else if x < draw::GH_RIGHT {
+                        if a.github.selected().is_some() {
+                            a.github.toggle_mark(true)
+                        } else {
+                            a.github.toggle_archive()
+                        }
+                    } else if a.github.selected().is_some() {
+                        open_pr = Some(github::Link::Action)
+                    } else {
+                        a.github.refresh()
+                    }
+                    a.hover = None;
+                    a.paint();
+                } else if a.github.open
+                    && let Some(row) = layout.calendar_row(x, y)
+                {
+                    if let Some(entry) = a.github.selected() {
+                        if entry.related().is_some() && layout.related_hit(x, y) {
+                            open_pr = Some(github::Link::Related);
+                        }
+                    } else {
+                        a.github.select(row);
+                        a.hover = None;
+                        a.paint()
+                    }
+                } else if layout.add_hit(x, y) {
                     if !a.edit.is_null() {
                         a.submit();
+                    } else if a.codex.open {
+                        a.codex_page(x >= draw::ACTION_X);
                     } else if a.calendar.open {
                         a.calendar_page(x >= draw::ACTION_X);
                     } else if x >= draw::ACTION_X && !a.failed {
                         a.calendar_page(false);
+                    } else if x >= draw::CODEX_X && !a.failed {
+                        a.codex_page(false);
                     } else {
                         a.open_editor(None, false);
                     }
+                } else if a.codex.open
+                    && let Some(row) = layout.calendar_row(x, y)
+                {
+                    details = a
+                        .codex
+                        .items
+                        .get(a.codex.scroll + row)
+                        .map(codex::Entry::detail);
                 } else if a.calendar.open
                     && let Some(row) = layout.calendar_row(x, y)
                 {
@@ -943,7 +1541,21 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     a.drag = Some((p, rect(hwnd)));
                     SetCapture(hwnd);
                 }
+                if a.github.open {
+                    a.publish();
+                }
             });
+            if let Some(link) = open_pr {
+                open_github(hwnd, link);
+            }
+            if let Some(detail) = details {
+                MessageBoxW(
+                    hwnd,
+                    wide(&detail).as_ptr(),
+                    wide("Codex 任务进度 · 仅本机").as_ptr(),
+                    MB_OK | MB_ICONINFORMATION,
+                );
+            }
             return 0;
         }
         WM_MOUSEMOVE => {
@@ -964,12 +1576,55 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     let zone = |p: Option<(i32, i32)>| {
                         p.and_then(|(x, y)| {
                             let l = a.layout();
-                            if l.add_hit(x, y) {
+                            if a.workspace_hit(x, y) {
+                                Some(usize::MAX - 6)
+                            } else if a.github_home_hit(x, y) {
+                                Some(usize::MAX - 3)
+                            } else if a.github.open {
+                                if l.add_hit(x, y) {
+                                    if x < draw::GH_MIDDLE {
+                                        Some(usize::MAX - 1)
+                                    } else if x < draw::GH_RIGHT {
+                                        if a.github.selected().is_none_or(|e| e.actionable()) {
+                                            Some(usize::MAX - 2)
+                                        } else {
+                                            None
+                                        }
+                                    } else {
+                                        Some(usize::MAX)
+                                    }
+                                } else if let Some(forward) = l.member_hit(x, y)
+                                    && a.github.position().is_some()
+                                {
+                                    Some(usize::MAX - 5 - usize::from(forward))
+                                } else if l.related_hit(x, y)
+                                    && a.github
+                                        .selected()
+                                        .and_then(github::Entry::related)
+                                        .is_some()
+                                {
+                                    Some(usize::MAX - 4)
+                                } else if a.github.selected().is_none() {
+                                    l.calendar_row(x, y)
+                                        .filter(|r| *r + a.github.scroll < a.github.items().len())
+                                } else {
+                                    None
+                                }
+                            } else if l.add_hit(x, y) {
                                 Some(if x >= draw::ACTION_X {
                                     usize::MAX
+                                } else if x >= draw::CODEX_X
+                                    && !a.codex.open
+                                    && !a.calendar.open
+                                    && !a.failed
+                                {
+                                    usize::MAX - 2
                                 } else {
                                     usize::MAX - 1
                                 })
+                            } else if a.codex.open {
+                                l.calendar_row(x, y)
+                                    .filter(|&n| n + a.codex.scroll < a.codex.items.len())
                             } else if a.calendar.open {
                                 l.calendar_row(x, y)
                                     .filter(|&n| n + a.calendar.scroll < a.calendar.events.len())
@@ -1030,19 +1685,32 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         WM_MOUSEWHEEL => {
             app(|a| {
                 let d = (w >> 16) as i16;
-                if a.calendar.open {
-                    let max = a
-                        .calendar
-                        .events
-                        .len()
-                        .saturating_sub(a.layout().calendar_rows());
-                    let prev = a.calendar.scroll;
-                    a.calendar.scroll = if d > 0 {
+                if a.calendar.open || a.codex.open || a.github.open {
+                    let rows = a.layout().calendar_rows();
+                    let (scroll, len) = if a.github.open {
+                        if a.github.selected().is_some() {
+                            if a.github.position().is_some() {
+                                a.github.switch(d < 0);
+                                a.hover = None;
+                                a.paint();
+                            }
+                            return;
+                        }
+                        let len = a.github.items().len();
+                        (&mut a.github.scroll, len)
+                    } else if a.codex.open {
+                        (&mut a.codex.scroll, a.codex.items.len())
+                    } else {
+                        (&mut a.calendar.scroll, a.calendar.events.len())
+                    };
+                    let max = len.saturating_sub(rows);
+                    let prev = *scroll;
+                    *scroll = if d > 0 {
                         prev.saturating_sub(1)
                     } else {
                         (prev + 1).min(max)
                     };
-                    if prev != a.calendar.scroll {
+                    if prev != *scroll {
                         a.hover = None;
                         a.paint();
                     }
@@ -1071,6 +1739,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 let r = rect(hwnd);
                 a.set_position(r.left, r.top, false);
                 a.paint();
+                a.publish();
             });
             return 0;
         }
@@ -1134,6 +1803,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             return 0;
         }
         WM_DESTROY => {
+            workspace::close();
             app(|a| {
                 a.clear_editor();
                 a.notifications.hide(hwnd);
@@ -1148,10 +1818,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
 }
 
 fn main() {
+    run(has_arg("--preview"), has_arg("--demo"), has_arg("--main"));
+}
+
+fn run(sample: bool, demo: bool, show_main: bool) {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let demo = has_arg("--demo");
-        let sample = has_arg("--preview");
         let mutex = CreateMutexW(
             null(),
             0,
@@ -1169,6 +1841,7 @@ fn main() {
             return;
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            workspace::activate_existing(sample, demo);
             CloseHandle(mutex);
             return;
         }
@@ -1260,6 +1933,7 @@ fn main() {
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.;
         let mut a = App {
             hwnd,
+            workspace: workspace::Session::default(),
             edit: null_mut(),
             font: null_mut(),
             edit_brush: null_mut(),
@@ -1267,6 +1941,11 @@ fn main() {
             setting_time: false,
             time_error: false,
             calendar: calendar::Calendar::default(),
+            codex: codex::Panel::default(),
+            github: github::Panel::new(path.as_deref()),
+            sync: account::Sync::default(),
+            entering_code: false,
+            in_menu: false,
             notifications: notify::Notifications::default(),
             last_tick: 0,
             removed: Vec::new(),
@@ -1288,7 +1967,14 @@ fn main() {
             sample,
             movement: None,
         };
+        if has_arg("--github") {
+            a.github.open = true;
+        } else if has_arg("--codex") {
+            a.codex.open = true;
+            a.load_codex();
+        }
         a.dark = a.actual_dark();
+        workspace::register(&mut a, demo, show_main);
         a.set_position(x, y, false);
         a.refresh_material();
         a.paint();
@@ -1305,7 +1991,9 @@ fn main() {
             );
         }
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        if startup::available()
+        if !sample
+            && !demo
+            && startup::available()
             && let Err(error) = startup::configure(None)
         {
             popup(
@@ -1315,6 +2003,9 @@ fn main() {
         }
         SetTimer(hwnd, 1, SHELL_MS, None);
         app(|a| a.update_shell());
+        if show_main {
+            PostMessageW(hwnd, OPEN_WORKSPACE, 0, 0);
+        }
         let mut msg = std::mem::zeroed::<MSG>();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);

@@ -1,14 +1,10 @@
-//! On-demand, read-only fetch. No credentials, user tasks or cookies leave this app.
-use crate::{clock, wide};
+//! On-demand read-only fetch without credentials or cookies.
+use crate::clock;
 use serde::Deserialize;
 use std::{
-    ffi::c_void,
-    ptr::{null, null_mut},
     sync::mpsc::{self, Receiver},
     time::Instant,
 };
-use windows_sys::Win32::Networking::WinHttp::*;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub key: String,
@@ -83,103 +79,12 @@ fn parse(bytes: &[u8], now: i64) -> Fetch {
     events.sort_by_key(|e| e.at);
     Ok(events)
 }
-struct Internet(*mut c_void);
-impl Internet {
-    fn new(p: *mut c_void) -> Result<Self, String> {
-        if p.is_null() {
-            Err(failure())
-        } else {
-            Ok(Self(p))
-        }
-    }
-}
-impl Drop for Internet {
-    fn drop(&mut self) {
-        unsafe {
-            WinHttpCloseHandle(self.0);
-        }
-    }
-}
-fn failure() -> String {
-    format!(
-        "网络错误 {}",
-        std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
-    )
-}
 fn request() -> Fetch {
-    unsafe {
-        let s = Internet::new(WinHttpOpen(
-            wide(concat!(
-                "DFACM-Reminders/",
-                env!("CARGO_PKG_VERSION"),
-                " (Windows)"
-            ))
-            .as_ptr(),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            null(),
-            null(),
-            0,
-        ))?;
-        if WinHttpSetTimeouts(s.0, 5000, 6000, 5000, 9000) == 0 {
-            return Err(failure());
-        }
-        let conn = Internet::new(WinHttpConnect(s.0, wide("dfacm.xyz").as_ptr(), 443, 0))?;
-        let r = Internet::new(WinHttpOpenRequest(
-            conn.0,
-            wide("GET").as_ptr(),
-            wide("/calendar/data").as_ptr(),
-            null(),
-            null(),
-            null(),
-            WINHTTP_FLAG_SECURE,
-        ))?;
-        let opts =
-            WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
-        if WinHttpSetOption(
-            r.0,
-            WINHTTP_OPTION_DISABLE_FEATURE,
-            (&opts as *const u32).cast(),
-            4,
-        ) == 0
-            || WinHttpSendRequest(r.0, null(), 0, null_mut(), 0, 0, 0) == 0
-            || WinHttpReceiveResponse(r.0, null_mut()) == 0
-        {
-            return Err(failure());
-        }
-        let mut status = 0u32;
-        let mut len = 4;
-        if WinHttpQueryHeaders(
-            r.0,
-            WINHTTP_QUERY_FLAG_NUMBER | WINHTTP_QUERY_STATUS_CODE,
-            null(),
-            (&mut status as *mut u32).cast(),
-            &mut len,
-            null_mut(),
-        ) == 0
-        {
-            return Err(failure());
-        }
-        if status != 200 {
-            return Err(format!("日历服务返回 {status}"));
-        }
-        let mut data = Vec::new();
-        let mut buf = [0u8; 16384];
-        let start = Instant::now();
-        loop {
-            let mut n = 0u32;
-            if WinHttpReadData(r.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n) == 0 {
-                return Err(failure());
-            }
-            if n == 0 {
-                break;
-            }
-            if start.elapsed().as_secs() > 18 || data.len() + n as usize > 8 * 1024 * 1024 {
-                return Err("日历响应超限".into());
-            }
-            data.extend_from_slice(&buf[..n as usize]);
-        }
-        parse(&data, clock::now())
+    let (status, data) = crate::http::request("/calendar/data", None)?;
+    if status != 200 {
+        return Err(format!("日历服务返回 {status}"));
     }
+    parse(&data, clock::now())
 }
 #[derive(Default)]
 pub struct Calendar {
@@ -198,10 +103,8 @@ impl Calendar {
     pub fn loading(&self) -> bool {
         self.receiver.is_some()
     }
-    pub fn show(&mut self, refresh: bool) {
-        self.open = true;
-        self.expire(clock::now(), 0);
-        self.scroll = 0;
+    pub fn fetch(&mut self, refresh: bool, rows: usize) {
+        self.expire(clock::now(), rows);
         if self.loading()
             || (!refresh
                 && self.error.is_none()
@@ -234,7 +137,7 @@ impl Calendar {
             }
             Err(msg) => self.error = Some(msg),
         }
-        self.open
+        true
     }
 }
 #[cfg(test)]
