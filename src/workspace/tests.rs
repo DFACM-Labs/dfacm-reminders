@@ -4,6 +4,11 @@ use super::*;
 #[ignore = "run with python tests/workspace_preview.py in an interactive desktop"]
 fn desktop_scenario() {
     assert!(std::env::var_os("DFACM_WORKSPACE_TEST").is_some());
+    crate::product::initialize(match std::env::var("DESKTOP_PRODUCT_TEST").as_deref() {
+        Ok("reader") => crate::product::Product::Reader,
+        Ok("codex") => crate::product::Product::Codex,
+        _ => crate::product::Product::Dfacm,
+    });
     crate::run(true, false, true);
 }
 

@@ -1,5 +1,6 @@
 //! GitHub stays independent of Task, account sync and the Codex history reader.
 mod bridge;
+pub(crate) use bridge::rereview;
 #[cfg(test)]
 mod tests;
 use crate::{clock, model, notify};

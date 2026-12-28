@@ -1,7 +1,7 @@
 //! Resizable Win32 owner of an offline, private WebView2. Closing this window
 //! releases the renderer. The widget remains the sole owner of application data.
 use super::{Command, Page, Session};
-use crate::{NAME, OPEN_WORKSPACE, app, monitor_at, rect, wide};
+use crate::{OPEN_WORKSPACE, app, monitor_at, product, rect, wide};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::ptr::{null, null_mut};
@@ -16,8 +16,6 @@ use windows_sys::Win32::{
     UI::{HiDpi::GetDpiForWindow, Shell::ShellExecuteW, WindowsAndMessaging::*},
 };
 
-const CLASS: &str = "DFACM.Reminders.Main.1";
-const INSTANCE: &str = "DFACM.Reminders.Instance";
 const MESSAGE: u32 = WM_APP + 21;
 const FAILED: u32 = WM_APP + 22;
 
@@ -25,6 +23,26 @@ fn html() -> String {
     let mut page = include_str!("index.html")
         .replace("/*STYLE*/", include_str!("main.css"))
         .replace("/*SCRIPT*/", include_str!("main.js"));
+    page = page
+        .replace("@title@", product::current().title())
+        .replace("@product@", product::current().slug());
+    if product::current() != product::Product::Dfacm {
+        page = page
+            .replace(
+                "data-site=\"home\" title=\"访问 d&f 算法网\"",
+                "title=\"返回首页\" data-click=\"home\"",
+            )
+            .replace(
+                "<strong>d&amp;f</strong><span>算法网</span>",
+                &format!("<strong>{}</strong>", product::current().title()),
+            );
+        let mut icon = std::io::Cursor::new(Vec::new());
+        product::current()
+            .icon()
+            .write_to(&mut icon, image::ImageFormat::Png)
+            .expect("icon PNG");
+        page = page.replace("@logo@", &STANDARD.encode(icon.into_inner()));
+    }
     for (name, bytes) in [
         ("logo", include_bytes!("logo.png").as_slice()),
         ("team", include_bytes!("team.webp")),
@@ -40,10 +58,13 @@ fn html() -> String {
     #[cfg(test)]
     let page = page.replace(
         "</body>",
-        concat!(
-            "<script>",
-            include_str!("../../tests/workspace_scenario.js"),
-            "</script></body>"
+        &format!(
+            "<script>{}</script></body>",
+            if std::env::var_os("DESKTOP_PRODUCT_TEST").is_some() {
+                include_str!("../../tests/product_scenario.js")
+            } else {
+                include_str!("../../tests/workspace_scenario.js")
+            }
         ),
     );
     page
@@ -156,7 +177,7 @@ unsafe fn create_browser(hwnd: HWND, preview: bool) -> Result<()> {
     let folder = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join("DFACM/Reminders")
+        .join(product::current().relative_directory())
         .join(if preview {
             "PreviewWebView"
         } else {
@@ -212,18 +233,32 @@ fn mode(sample: bool, demo: bool) -> usize {
 }
 pub(super) fn register(hwnd: HWND, sample: bool, demo: bool) {
     unsafe {
-        SetPropW(hwnd, wide(INSTANCE).as_ptr(), mode(sample, demo) as HANDLE);
+        SetPropW(
+            hwnd,
+            wide(&format!("{}.Instance", product::current().identity())).as_ptr(),
+            mode(sample, demo) as HANDLE,
+        );
     }
 }
 pub fn activate_existing(sample: bool, demo: bool) {
     unsafe {
         let mut found = null_mut();
         loop {
-            found = FindWindowExW(null_mut(), found, wide(NAME).as_ptr(), null());
+            found = FindWindowExW(
+                null_mut(),
+                found,
+                wide(product::current().widget_class()).as_ptr(),
+                null(),
+            );
             if found.is_null() {
                 break;
             }
-            if GetPropW(found, wide(INSTANCE).as_ptr()) as usize == mode(sample, demo) {
+            if GetPropW(
+                found,
+                wide(&format!("{}.Instance", product::current().identity())).as_ptr(),
+            ) as usize
+                == mode(sample, demo)
+            {
                 let mut pid = 0;
                 GetWindowThreadProcessId(found, &mut pid);
                 AllowSetForegroundWindow(pid);
@@ -283,7 +318,7 @@ pub unsafe fn show(widget: HWND) {
         SetForegroundWindow(existing);
         return;
     }
-    let cls = wide(CLASS);
+    let cls = wide(product::current().window_class());
     let instance = GetModuleHandleW(null());
     let wc = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
@@ -300,15 +335,15 @@ pub unsafe fn show(widget: HWND) {
     let scale = GetDpiForWindow(widget).max(96) as f32 / 96.;
     let width = ((1220. * scale) as i32).min(r.right - r.left - 24);
     let height = ((850. * scale) as i32).min(r.bottom - r.top - 24);
-    let title = if preview {
-        "DFACM 待办 · 演示"
-    } else {
-        "DFACM 待办"
-    };
+    let title = format!(
+        "{}{}",
+        product::current().title(),
+        if preview { " · 演示" } else { "" }
+    );
     let hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         cls.as_ptr(),
-        wide(title).as_ptr(),
+        wide(&title).as_ptr(),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         (r.left + r.right - width) / 2,
         (r.top + r.bottom - height) / 2,

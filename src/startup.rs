@@ -7,15 +7,20 @@ use windows_sys::Win32::{
     System::Registry::*,
 };
 
+#[cfg(test)]
 const NAME: &str = "DFACM Reminders";
 const LAST: &str = "LastStartupCommand";
-const USER: Keys<'static> = Keys {
-    run: r"Software\Microsoft\Windows\CurrentVersion\Run",
-    preferences: r"Software\DFACM\Reminders",
-};
+fn user_keys() -> Keys<'static> {
+    Keys {
+        run: r"Software\Microsoft\Windows\CurrentVersion\Run",
+        preferences: crate::product::current().preferences_key(),
+        name: crate::product::current().startup_name(),
+    }
+}
 struct Keys<'a> {
     run: &'a str,
     preferences: &'a str,
+    name: &'a str,
 }
 
 fn read(key: &str, name: &str) -> io::Result<Option<Vec<u16>>> {
@@ -70,7 +75,7 @@ fn command(path: &Path) -> io::Result<Vec<u16>> {
 }
 impl Keys<'_> {
     fn apply(&self, exe: &Path, requested: Option<bool>) -> io::Result<bool> {
-        let registered = read(self.run, NAME)?;
+        let registered = read(self.run, self.name)?;
         let last = read(self.preferences, LAST)?;
         // A missing item after a previous registration is a deliberate opt-out.
         if registered.is_none()
@@ -96,7 +101,7 @@ impl Keys<'_> {
                 RegDeleteKeyValueW(
                     HKEY_CURRENT_USER,
                     wide(self.run).as_ptr(),
-                    wide(NAME).as_ptr(),
+                    wide(self.name).as_ptr(),
                 )
             };
             if !matches!(code, ERROR_SUCCESS | ERROR_FILE_NOT_FOUND) {
@@ -105,7 +110,7 @@ impl Keys<'_> {
             return Ok(false);
         }
         if registered.as_ref() != Some(&desired) {
-            write(self.run, NAME, &desired)?;
+            write(self.run, self.name, &desired)?;
         }
         if last.as_ref() != Some(&desired) {
             write(self.preferences, LAST, &desired)?;
@@ -118,13 +123,14 @@ pub fn available() -> bool {
     !cfg!(debug_assertions)
         && !crate::has_arg("--demo")
         && !crate::has_arg("--preview")
-        && env::var_os("DFACM_REMINDERS_DATA").is_none_or(|s| s.is_empty())
+        && env::var_os(crate::product::current().data_env()).is_none_or(|s| s.is_empty())
 }
 pub fn enabled() -> io::Result<bool> {
-    Ok(read(USER.run, NAME)?.as_ref() == Some(&command(&env::current_exe()?)?))
+    let keys = user_keys();
+    Ok(read(keys.run, keys.name)?.as_ref() == Some(&command(&env::current_exe()?)?))
 }
 pub fn configure(requested: Option<bool>) -> io::Result<bool> {
-    USER.apply(&env::current_exe()?, requested)
+    user_keys().apply(&env::current_exe()?, requested)
 }
 
 #[cfg(test)]
@@ -150,6 +156,7 @@ mod tests {
         let keys = Keys {
             run: &subkey,
             preferences: &subkey,
+            name: NAME,
         };
         let exe = Path::new(r"C:\测试 路径\DFACM-Reminders-x64.exe");
         let moved = Path::new(r"D:\工具\DFACM-Reminders-x64.exe");

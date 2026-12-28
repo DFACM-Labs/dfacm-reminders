@@ -1,4 +1,22 @@
 /* DFACM campus palette. All art and typography stay local. */
+html:not([data-product="dfacm"]) { --sky: radial-gradient(ellipse at 15% 5%, #e6e9ff, #f4f6fb 65%); }
+html.dark:not([data-product="dfacm"]) { --sky: radial-gradient(ellipse at 15% 5%, #252d49, #181e30 65%); }
+html[data-product="codex"] { --brand: #157c80; --hot: #11666a; --button: linear-gradient(115deg, #147f83, #286c7e); }
+html.dark[data-product="codex"] { --brand: #89ded7; --hot: #b9eee7; }
+html:not([data-product="dfacm"]) .hero { --scene: none; }
+html:not([data-product="dfacm"]) .illustration { background: radial-gradient(circle, var(--select), transparent 70%); }
+html:not([data-product="dfacm"]) #brand strong { font-size: 20px; letter-spacing: -.4px; }
+#connections { width: min(470px, 92vw); }
+#connections, #review { border: 1px solid var(--rim); border-radius: 24px; padding: 26px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 90px #17214642; font: inherit; max-height: 92vh; }
+#connections::backdrop, #review::backdrop { background: #1d294c66; backdrop-filter: blur(4px); }
+#review { width: min(780px, 94vw); }
+#review-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.85; max-height: 55vh; overflow: auto; padding: 18px; margin: 16px 0; background: var(--faint); border-radius: 12px; }
+#connections p { margin: 14px 0; }
+.connection { width: 100%; display: flex; justify-content: space-between; text-align: left; gap: 16px; padding: 17px 12px; border-bottom: 1px solid var(--line); border-radius: 10px; }
+.connection:hover { background: var(--hover); }
+.connection span { display: grid; gap: 5px; }
+.connection small { color: var(--muted); }
+.connection b { white-space: nowrap; color: var(--brand); }
 :root {
   color-scheme: light;
   --ink: #2e3453;

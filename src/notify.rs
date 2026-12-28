@@ -50,7 +50,7 @@ impl Notifications {
             if n.hIcon.is_null() {
                 n.hIcon = LoadIconW(null_mut(), IDI_INFORMATION);
             }
-            fill(&mut n.szTip, "DFACM 待办");
+            fill(&mut n.szTip, crate::product::current().title());
             fill(&mut n.szInfoTitle, title);
             fill(&mut n.szInfo, body);
             n.uFlags = NIF_TIP | NIF_ICON;

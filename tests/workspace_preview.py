@@ -18,7 +18,7 @@ out = Path('target/workspace-preview')
 out.mkdir(parents=True, exist_ok=True)
 
 
-def main_window(pid):
+def main_window(pid, class_name='DFACM.Reminders.Main.1'):
     found = []
 
     @callback
@@ -28,7 +28,7 @@ def main_window(pid):
         if owner.value == pid and u.IsWindowVisible(h):
             name = c.create_unicode_buffer(80)
             u.GetClassNameW(h, name, 80)
-            if name.value == 'DFACM.Reminders.Main.1':
+            if name.value == class_name:
                 found.append(h)
         return True
 
@@ -64,7 +64,7 @@ def snap(hwnd, tag):
 def build_test():
     raw = subprocess.check_output(['cargo', 'test', '--locked', '--no-run', '--message-format=json'], encoding='utf8')
     for msg in map(json.loads, raw.splitlines()):
-        if msg.get('executable') and msg['target']['name'] == 'dfacm-reminders':
+        if msg.get('executable') and msg['target']['name'] == 'desktop_core':
             return Path(msg['executable'])
     raise RuntimeError('Test executable missing')
 

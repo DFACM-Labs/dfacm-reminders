@@ -63,6 +63,7 @@ const button = (name, label, action, value = "") =>
 const matches = (...parts) =>
   parts.join(" ").toLocaleLowerCase().includes($("query").value.trim().toLocaleLowerCase());
 let state,
+  reviewId = "",
   filter = "all",
   selectedDay = "",
   month,
@@ -101,7 +102,9 @@ function tabs(options) {
 }
 function renderHeader() {
   document.documentElement.classList.toggle("dark", state.dark);
-  document.querySelector("nav").innerHTML = Object.entries(pages)
+  document.title = state.title;
+  $("account").hidden = !state.dfacm;
+  document.querySelector("nav").innerHTML = state.pages.map((key) => [key, pages[key]])
     .map(
       ([key, name]) =>
         `<button data-page="${key}" ${state.page === key ? 'aria-current="page"' : ""}>${icon(key)}${name}${key === "github" && state.prCount ? `<span class="badge">${state.prCount}</span>` : ""}</button>`,
@@ -308,6 +311,7 @@ function github() {
     <div class="actions"><button class="primary" data-click="pr" data-value="action">${esc(e.link)}</button>
       ${!e.link.startsWith("原 PR") ? `<button class="link" data-click="pr" data-value="original">原 PR ${icon("external")}</button>` : ""}
       ${e.related ? `<button class="link" data-click="pr" data-value="related">${e.upstream ? "看上游" : "对照"} #${e.related} ${icon("external")}</button>` : ""}</div>
+    <div class="actions section"><button class="neutral" data-click="rereview">增量复审</button></div>
     ${
       e.actionable
         ? `<div class="actions section"><button class="neutral" data-click="mark">${icon(e.marked ? "undo" : "check")}${e.marked ? "恢复待处理" : "标为已处理"}</button>
@@ -381,6 +385,8 @@ function render(resetScroll = false) {
   const hadFocus = $("view").contains(focus) || focus.closest("nav");
   const target = hadFocus ? { ...focus.dataset } : null;
   renderHeader();
+  if ($("review").open) renderReview();
+  if ($("connections").open) renderConnections();
   $("view").innerHTML =
     warning(state.failed ? "最近的改动未能写入磁盘，请检查数据目录。" : "") +
     { tasks, calendar, github, codex }[state.page]();
@@ -469,6 +475,43 @@ function themeMenu(show) {
   $("themes").hidden = !show;
   $("theme").setAttribute("aria-expanded", show);
 }
+function renderConnections() {
+  const own = { dfacm: "dfacm", reader: "github", codex: "codex" }[state.product];
+  const labels = {
+    dfacm: ["DFACM 待办与赛事", "连接算法网账号、待办与赛事日历"],
+    github: ["GitHub 协作 · PR Reader", "需要 PR Reader 组件、Python 和 GitHub CLI"],
+    codex: ["Codex 进度", "只在查看时读取本机 Codex 任务记录"],
+  };
+  $("connection-list").innerHTML = Object.entries(labels).filter(([key]) => key !== own).map(([key, [title, text]]) =>
+    '<button class="connection" data-click="connect" data-value="' + key + '" aria-pressed="' + !!state.integrations[key] + '"><span><strong>' + title + '</strong><small>' + text + '</small></span><b>' + (state.integrations[key] ? "已开启" : "开启") + '</b></button>'
+  ).join("");
+}
+function renderReview() {
+  const result = state.review, report = result?.id === reviewId && result.report;
+  $("review-mark").disabled = !report || result.loading || result.marked || !!result.error;
+  $("review-status").textContent = result?.marked ? "已保存本机阅读位置" : "";
+  if (!result || result.id !== reviewId || result.loading) { $("review-text").textContent = "正在读取复审信息…"; return; }
+  if (result.error) { $("review-text").textContent = result.error; return; }
+  if (!report) { $("review-text").textContent = "暂无复审信息"; return; }
+  const r = report, files = r.changes?.files || [];
+  const evidence = { lines_changed: "原评审行已改动", file_changed: "文件有改动", no_file_delta: "该路径无净改动", on_head: "意见针对当前提交", unknown: "改动范围待核对" };
+  const sources = { local: "本机阅读位置", "my-review": "我的 GitHub 评审", "last-request": "最近一次修改请求", explicit: "指定提交" };
+  const lines = [r.url, "当前提交 " + r.headSha];
+  if (r.baselineSha) lines.push((sources[r.baselineSource] || "起点") + " " + r.baselineSha);
+  else lines.push("尚无复审起点。请先完整阅读 PR，再记录本机阅读位置。");
+  if (r.changes) lines.push("新增 " + r.changes.commits + " 个提交，涉及 " + files.length + " 个文件");
+  lines.push("检查：" + (r.checks || "未知"), "");
+  for (const f of files) lines.push(f.path + "   +" + f.additions + " / -" + f.deletions);
+  lines.push("", "评审与讨论（讨论关闭或代码改动仍需人工复核）");
+  for (const t of r.threads || []) {
+    lines.push((t.resolved ? "[已解决讨论] " : "[待核对] ") + (t.path || "") + " · " + (evidence[t.evidence] || "待核对"), t.author + ": " + t.text);
+    for (const symbol of t.symbols || []) for (const place of symbol.locations || []) lines.push("  " + symbol.name + " → " + place.path + ":" + place.lines.join(", "));
+    lines.push("");
+  }
+  for (const t of r.reviews || []) lines.push(t.author + ": " + t.text, "");
+  if ((r.warnings || []).length) lines.push("部分信息达到查询上限或未能核实，请结合原 PR 查看。");
+  $("review-text").textContent = lines.join("\n");
+}
 document.addEventListener("click", (event) => {
   const b = event.target.closest("button") || event.target.closest(".row")?.querySelector("button.row-main");
   if (!event.target.closest("#theme")) themeMenu(false);
@@ -483,6 +526,26 @@ document.addEventListener("click", (event) => {
     return;
   }
   switch (click) {
+    case "rereview":
+      reviewId = selected;
+      $("review-text").textContent = "正在读取复审信息…";
+      $("review-mark").disabled = true;
+      $("review-status").textContent = "";
+      $("review").showModal();
+      return send("rereview", { id: reviewId });
+    case "closeReview":
+      return $("review").close();
+    case "markReviewed":
+      return send("rereview", { id: reviewId, mark: true });
+    case "home":
+      return send("visit", { page: state.pages[0] });
+    case "integrations":
+      renderConnections();
+      return $("connections").showModal();
+    case "closeConnections":
+      return $("connections").close();
+    case "connect":
+      return send("integration", { integration: value, enabled: !state.integrations[value] });
     case "theme":
       return themeMenu($("themes").hidden);
     case "appearance":

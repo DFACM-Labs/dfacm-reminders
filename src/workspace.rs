@@ -1,5 +1,6 @@
 //! One workspace for the running widget. All changes go through App on its UI thread.
 mod host;
+use crate::product::{self, Integration};
 use crate::{App, Theme, calendar, clock, codex, github, model};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,6 +17,22 @@ enum Page {
     Calendar,
     Github,
     Codex,
+}
+impl Page {
+    fn integration(self) -> Integration {
+        match self {
+            Self::Tasks | Self::Calendar => Integration::Dfacm,
+            Self::Github => Integration::Github,
+            Self::Codex => Integration::Codex,
+        }
+    }
+    fn home() -> Self {
+        match product::current() {
+            product::Product::Dfacm => Self::Tasks,
+            product::Product::Reader => Self::Github,
+            product::Product::Codex => Self::Codex,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -102,6 +119,15 @@ enum Command {
         step: String,
     },
     Ready,
+    Rereview {
+        id: String,
+        #[serde(default)]
+        mark: bool,
+    },
+    Integration {
+        integration: Integration,
+        enabled: bool,
+    },
     Visit {
         page: Page,
     },
@@ -222,6 +248,9 @@ fn codex_data(panel: &codex::Panel) -> Value {
 }
 impl App {
     fn enter(&mut self, page: Page, refresh: bool) {
+        if !self.enabled(page.integration()) {
+            return;
+        }
         self.workspace.page = page;
         if !self.workspace.reading_codex() && !self.codex.open {
             self.codex = codex::Panel::default();
@@ -255,7 +284,9 @@ impl App {
         let mut snapshot = json!({"type":"state","list":self.workspace.list_id,"page":self.workspace.page,"dark":self.dark,
             "theme":self.data.theme,"now":now,"sample":self.path.is_none(),"failed":self.failed,
             "bound":self.data.account.is_some(),"syncing":self.sync.busy(),"sync":self.sync.status,
-            "syncFailed":self.sync.failed,"prCount":self.github.count(),"undo":!self.removed.is_empty()});
+            "syncFailed":self.sync.failed,"prCount":self.github.count(),"undo":!self.removed.is_empty(),
+            "product":product::current(),"title":product::current().title(),"pages":self.data.integrations.pages(product::current()),
+            "integrations":self.data.integrations,"dfacm":self.enabled(Integration::Dfacm)});
         match self.workspace.page {
             Page::Tasks => snapshot["tasks"] = json!(self.data.tasks),
             Page::Calendar => {
@@ -270,14 +301,98 @@ impl App {
                     .collect::<Vec<_>>();
                 snapshot["calendar"] = json!({"events":events,"loading":self.calendar.loading(),"error":self.calendar.error});
             }
-            Page::Github => snapshot["github"] = github_data(&self.github, self.path.is_none()),
+            Page::Github => {
+                snapshot["github"] = github_data(&self.github, self.path.is_none());
+                snapshot["review"] = self.review.snapshot();
+            }
             Page::Codex => snapshot["codex"] = codex_data(&self.codex),
         }
         self.workspace.send(snapshot);
     }
     fn command(&mut self, cmd: Command) -> Outcome {
         use Command::*;
+        let required = match &cmd {
+            Visit { page } => Some(page.integration()),
+            Site { .. } | Save { .. } | Delete { .. } | Toggle { .. } | Import { .. } | Undo => {
+                Some(crate::product::Integration::Dfacm)
+            }
+            OpenPr { .. } | Mark { .. } | Rereview { .. } => {
+                Some(crate::product::Integration::Github)
+            }
+            _ => None,
+        };
+        if required.is_some_and(|feature| !self.enabled(feature)) {
+            return Err("请先在联动设置中启用此功能");
+        }
         match cmd {
+            Rereview { id, mark } if self.workspace.page == Page::Github => {
+                let entry = self.github.find(&id).ok_or("PR 已更新，请刷新后重试")?;
+                self.review.start(
+                    id,
+                    entry.url(),
+                    self.path
+                        .as_ref()
+                        .and_then(|p| p.parent())
+                        .map(|p| p.to_owned()),
+                    mark,
+                )?;
+                return Ok("");
+            }
+            Integration {
+                integration,
+                enabled,
+            } => {
+                if product::current().owns(integration) {
+                    return Err("当前产品的主要功能保持启用");
+                }
+                if self.in_menu
+                    || !self.edit.is_null()
+                    || self.sync.pairing
+                    || self.sync.busy()
+                    || (integration == crate::product::Integration::Github
+                        && (self.github.loading() || self.review.loading()))
+                    || (integration == crate::product::Integration::Codex && self.codex.loading())
+                    || (integration == crate::product::Integration::Dfacm
+                        && self.calendar.loading())
+                {
+                    return Err("正在读取或编辑，请稍后更改联动");
+                }
+                let previous = self.data.integrations.clone();
+                self.data.integrations.set(integration, enabled);
+                if let Some(path) = &self.path
+                    && model::save(path, &self.data).is_err()
+                {
+                    self.data.integrations = previous;
+                    return Err("联动设置保存失败，已保留原设置");
+                }
+                match integration {
+                    crate::product::Integration::Github => {
+                        self.review = crate::review::Panel::default();
+                        self.github = if enabled {
+                            github::Panel::new(self.path.as_deref())
+                        } else {
+                            github::Panel::default()
+                        }
+                    }
+                    crate::product::Integration::Codex => self.codex = codex::Panel::default(),
+                    crate::product::Integration::Dfacm if !enabled => {
+                        self.calendar = calendar::Calendar::default();
+                        self.sync = crate::account::Sync::default();
+                        self.notifications.hide(self.hwnd);
+                    }
+                    _ => (),
+                }
+                self.home_tile();
+                if !self.enabled(self.workspace.page.integration()) {
+                    self.workspace.page = Page::home();
+                }
+                self.paint();
+                return Ok(if enabled {
+                    "已启用联动"
+                } else {
+                    "已关闭联动"
+                });
+            }
             #[cfg(test)]
             Report { step } => {
                 unsafe {

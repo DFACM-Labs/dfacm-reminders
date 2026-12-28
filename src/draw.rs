@@ -91,8 +91,8 @@ impl Art {
     pub fn new() -> Self {
         let mut a = Self {
             wallpaper: None,
-            logo: image::load_from_memory(include_bytes!("brand.png"))
-                .unwrap()
+            logo: crate::product::current()
+                .icon()
                 .resize_exact(48, 48, FilterType::Lanczos3)
                 .to_rgba8()
                 .into_raw(),
@@ -829,6 +829,8 @@ impl View<'_> {
                 GH_MIDDLE - 20,
                 if selected.is_some() {
                     "‹  列表"
+                } else if crate::product::current() == crate::product::Product::Reader {
+                    "主界面"
                 } else {
                     "‹  待办"
                 },
@@ -1101,7 +1103,11 @@ impl View<'_> {
         c.line(35., y + 12., 29., y + 18., accent, 2.);
         c.line(29., y + 18., 35., y + 24., accent, 2.);
         c.label(
-            "待办事项",
+            if self.codex.open && crate::product::current() == crate::product::Product::Codex {
+                "主界面"
+            } else {
+                "待办事项"
+            },
             [41., y, 130., 36.],
             13.,
             accent,
@@ -1248,49 +1254,54 @@ impl View<'_> {
                         c.line(x, top, x + 4. * dir, top - 4. * dir, ink, 1.65);
                     }
                 }
-                let n = self.github.count();
-                let ink = if n > 0 { accent } else { sub };
-                let over = self.hover.is_some_and(|(x, y)| l.github_hit(x, y));
-                if over {
-                    c.round([156., head + 2., 93., 27.], 10., hover, 0);
-                }
-                let top = head + 10.;
-                let x = if n > 0 || self.github.stale {
-                    157.
-                } else {
-                    174.
-                };
-                c.line(x + 2., top + 3., x + 2., top + 10., ink, 1.35);
-                c.line(x + 7., top + 2., x + 12., top + 2., ink, 1.35);
-                c.line(x + 7., top + 2., x + 9., top, ink, 1.35);
-                c.line(x + 7., top + 2., x + 9., top + 4., ink, 1.35);
-                c.line(x + 12., top + 2., x + 12., top + 10., ink, 1.35);
-                for (dx, dy) in [(0., 0.), (0., 9.), (10., 9.)] {
-                    c.circle(x + dx, top + dy, 3.6, 0, ink);
-                }
-                c.label(
-                    "GitHub",
-                    [x + 17., head + 1., 55., 30.],
-                    12.4,
-                    ink,
-                    true,
-                    StringAlignmentNear,
-                );
-                if n > 0 || self.github.stale {
-                    let label = if self.github.stale {
-                        "!".to_string()
+                if self.state.integrations.enabled(
+                    crate::product::current(),
+                    crate::product::Integration::Github,
+                ) {
+                    let n = self.github.count();
+                    let ink = if n > 0 { accent } else { sub };
+                    let over = self.hover.is_some_and(|(x, y)| l.github_hit(x, y));
+                    if over {
+                        c.round([156., head + 2., 93., 27.], 10., hover, 0);
+                    }
+                    let top = head + 10.;
+                    let x = if n > 0 || self.github.stale {
+                        157.
                     } else {
-                        n.to_string()
+                        174.
                     };
-                    c.circle(226., head + 7.5, 17., accent, 0);
+                    c.line(x + 2., top + 3., x + 2., top + 10., ink, 1.35);
+                    c.line(x + 7., top + 2., x + 12., top + 2., ink, 1.35);
+                    c.line(x + 7., top + 2., x + 9., top, ink, 1.35);
+                    c.line(x + 7., top + 2., x + 9., top + 4., ink, 1.35);
+                    c.line(x + 12., top + 2., x + 12., top + 10., ink, 1.35);
+                    for (dx, dy) in [(0., 0.), (0., 9.), (10., 9.)] {
+                        c.circle(x + dx, top + dy, 3.6, 0, ink);
+                    }
                     c.label(
-                        &label,
-                        [225., head + 6., 19., 19.],
-                        if n >= 10 { 9. } else { 11. },
-                        if self.dark { 0xff18243d } else { 0xffffffff },
+                        "GitHub",
+                        [x + 17., head + 1., 55., 30.],
+                        12.4,
+                        ink,
                         true,
-                        StringAlignmentCenter,
+                        StringAlignmentNear,
                     );
+                    if n > 0 || self.github.stale {
+                        let label = if self.github.stale {
+                            "!".to_string()
+                        } else {
+                            n.to_string()
+                        };
+                        c.circle(226., head + 7.5, 17., accent, 0);
+                        c.label(
+                            &label,
+                            [225., head + 6., 19., 19.],
+                            if n >= 10 { 9. } else { 11. },
+                            if self.dark { 0xff18243d } else { 0xffffffff },
+                            true,
+                            StringAlignmentCenter,
+                        );
+                    }
                 }
             }
             let now = clock::now();
@@ -1498,22 +1509,27 @@ impl View<'_> {
                         StringAlignmentFar,
                     );
                 } else {
-                    let over = self.on(CODEX_X, l.input, ACTION_X - CODEX_X, 37);
-                    if over {
-                        c.round([124., y + 2., 76., 33.], 10., hover, 0);
+                    if self.state.integrations.enabled(
+                        crate::product::current(),
+                        crate::product::Integration::Codex,
+                    ) {
+                        let over = self.on(CODEX_X, l.input, ACTION_X - CODEX_X, 37);
+                        if over {
+                            c.round([124., y + 2., 76., 33.], 10., hover, 0);
+                        }
+                        let ink = if over { accent } else { sub };
+                        c.line(132., y + 14., 136., y + 18., ink, 1.6);
+                        c.line(136., y + 18., 132., y + 22., ink, 1.6);
+                        c.line(138., y + 22., 143., y + 22., ink, 1.6);
+                        c.label(
+                            "Codex",
+                            [146., y, 54., 36.],
+                            12.2,
+                            ink,
+                            true,
+                            StringAlignmentNear,
+                        );
                     }
-                    let ink = if over { accent } else { sub };
-                    c.line(132., y + 14., 136., y + 18., ink, 1.6);
-                    c.line(136., y + 18., 132., y + 22., ink, 1.6);
-                    c.line(138., y + 22., 143., y + 22., ink, 1.6);
-                    c.label(
-                        "Codex",
-                        [146., y, 54., 36.],
-                        12.2,
-                        ink,
-                        true,
-                        StringAlignmentNear,
-                    );
                     let mut b = self.art.logo.clone();
                     for px in b.as_chunks_mut::<4>().0 {
                         if self.muted {

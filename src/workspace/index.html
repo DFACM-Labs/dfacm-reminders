@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-product="@product@">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DFACM 待办</title>
+<title>@title@</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
@@ -18,11 +18,12 @@
       <label class="search"><span data-symbol="search"></span><input id="query" type="search" maxlength="120" placeholder="搜索待办" aria-label="搜索当前页" autocomplete="off"></label>
       <button class="icon-btn" data-click="theme" id="theme" title="切换主题" aria-label="切换主题" aria-haspopup="true" aria-expanded="false"></button>
       <div id="themes" class="popup" hidden></div>
+      <button class="neutral" id="integrations" data-click="integrations" aria-haspopup="dialog">联动</button>
       <button id="account" data-site="workbench" title="在浏览器打开 DFACM 工作台"></button>
     </div>
   </header>
   <main id="view" aria-live="off">
-    <div class="glass loading">正在打开待办…</div>
+    <div class="glass loading">正在打开…</div>
   </main>
 </div>
 <dialog id="editor" aria-labelledby="editor-title">
@@ -42,7 +43,18 @@
     </div>
   </form>
 </dialog>
+<dialog id="connections" aria-labelledby="connections-title">
+  <div class="dialog-head"><h2 id="connections-title">可选联动</h2><button class="icon-btn" data-click="closeConnections" aria-label="关闭" data-symbol="close"></button></div>
+  <p class="subtle">只启用你需要的功能。关闭后停止该功能的自动读取，保留本机设置。</p>
+  <div id="connection-list"></div>
+</dialog>
 <div role="status" id="toast" hidden></div>
+<dialog id="review" aria-labelledby="review-title">
+  <div class="dialog-head"><h2 id="review-title">增量复审</h2><button class="icon-btn" data-click="closeReview" aria-label="关闭" data-symbol="close"></button></div>
+  <p class="subtle">对照上次阅读或评审后的提交与讨论，不调用模型。阅读记录只保存在本机。</p>
+  <pre id="review-text" tabindex="0"></pre>
+  <div class="actions"><button class="primary" id="review-mark" data-click="markReviewed">已读到这个提交</button><span id="review-status" role="status"></span></div>
+</dialog>
 <script>/*SCRIPT*/</script>
 </body>
 </html>

@@ -50,6 +50,7 @@ pub struct State {
     pub theme: Theme,
     pub compact: bool,
     pub glass: bool,
+    pub integrations: crate::product::Integrations,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -72,6 +73,7 @@ impl Default for State {
             theme: Theme::System,
             compact: true,
             glass: true,
+            integrations: crate::product::Integrations::default(),
         }
     }
 }

@@ -1,6 +1,22 @@
 # DFACM 待办 · Reminders
 
-Windows 11 x64 桌面磁贴与主界面 · v0.7.0 · Rust / Win32 / WebView2
+Windows 11 x64 桌面磁贴与主界面 · v0.8.0 · Rust / Win32 / WebView2
+
+## 独立产品与可选联动
+
+共享桌面组件生成三个独立程序，可分别安装，也可同时运行。
+
+[下载 v0.8.0 独立桌面包](https://github.com/DFACM-Labs/dfacm-reminders/releases/tag/v0.8.0)，按需选择 DFACM、PR Reader 或 Codex 进度的 ZIP。
+
+| 程序 | 默认内容 | 使用说明 |
+| --- | --- | --- |
+| DFACM-Reminders-x64.exe | 待办、赛事和 DFACM 同步 | [DFACM 待办](docs/products/DFACM.md) |
+| PR-Reader-x64.exe | GitHub 协作、增量复审 | [PR Reader](docs/products/PR-Reader.md) |
+| Codex-Progress-x64.exe | 本机 Codex 任务进度 | [Codex 进度](docs/products/Codex-Progress.md) |
+
+每个程序有独立的数据目录、进程身份和自启动设置。其他产品的页面初始隐藏，主界面右上角「联动」主动开启后才读取；关闭后停止后续读取并保留设置。DFACM 的旧清单、账号和启动项沿用原位置，原版固定展示的 GitHub/Codex 页面改为默认关闭。
+
+`cargo build --locked --release --bins` 构建三个程序，`cargo run --locked --release --example package` 写入各自的图标和版本资源。运行 `./scripts/package-desktop.ps1` 生成三个独立 ZIP；PR Reader 引擎源码默认从相邻的 github-maintainer-agent 项目读取，也可通过 `-PrReaderSource` 指定。打包只包含明确列出的公开程序文件，不含本机配置和账号数据。
 
 ![待办主界面，使用演示数据](docs/workspace.png)
 
@@ -8,7 +24,7 @@ Windows 11 x64 桌面磁贴与主界面 · v0.7.0 · Rust / Win32 / WebView2
 
 解压后请把 `DFACM-Reminders-x64.exe` 和 `WebView2Loader.dll` 保存在同一目录。源码用户可按下方的[构建和验证](#构建和验证)生成这两个文件。主界面需要 Microsoft Edge WebView2 运行时。
 
-**打开主界面**　单击待办磁贴标题和 GitHub 之间的双箭头，或在磁贴任一页面右键选择“打开主界面”。重复启动程序会唤起同一个窗口。在快捷方式的目标后面加 ` --main` 可直接进入主界面。点击窗口右上角关闭按钮后，磁贴、账号同步和提醒仍会运行。要完全退出，请在磁贴右键菜单选择“退出 DFACM 待办”。
+**打开主界面**　单击待办磁贴标题旁的双箭头，或在磁贴任一页面右键选择“打开主界面”。重复启动程序会唤起同一个窗口。在快捷方式的目标后面加 ` --main` 可直接进入主界面。点击窗口右上角关闭按钮后，磁贴、账号同步和提醒仍会运行。要完全退出，请在磁贴右键菜单选择“退出 DFACM 待办”。
 
 **桌面磁贴**　首次普通启动和登录自启只显示磁贴。按 **Win + D** 回到桌面即可查看。小号卡片默认在主屏右上角，普通应用可以盖住它。首次清单为空，截图使用隔离演示数据。
 
@@ -18,21 +34,24 @@ Windows 11 x64 桌面磁贴与主界面 · v0.7.0 · Rust / Win32 / WebView2
 
 ## 主界面
 
-- **我的待办**　按 Ctrl + N 新建，点击标题编辑，点击左侧圆圈勾选或恢复。编辑框可选择本地日期、时间或快捷提醒，Enter 保存，Esc 取消。删除后可在清单底部撤销。主界面和磁贴共用一份清单。
+- **我的待办**　按 Ctrl + N 新建，点击站内比赛待办的标题直接打开比赛，普通待办点击标题编辑；右侧编辑按钮可修改任何待办。点击左侧圆圈勾选或恢复。编辑框可选择本地日期、时间或快捷提醒，Enter 保存，Esc 取消。删除后可在清单底部撤销。主界面和磁贴共用一份清单。
 - **月历与搜索**　点有圆点的日期查看那天的提醒，再点一次取消筛选。选中未来日期后新建待办会预填当天 09:00，可更改或选择“不提醒”。可按完成状态、是否有提醒及到期情况筛选，也能按提醒时间排序。Ctrl + F 搜索当前页。
 - **赛事日历**　可按开赛或报名截止筛选，点击“加提醒”导入待办。右上角工作台和“官网日历”通过系统默认浏览器打开。
-- **GitHub**　按要处理的事分组，显示建议操作、依据、下一步和检查情况。可搜索 PR 编号、切换同组 PR、设置单条的稍后提醒或处理标记。公开 PR 的 AI 提炼仍从磁贴右键菜单单独确认。
-- **Codex**　查看本机任务、状态、活动时间和最新进度。在磁贴或主界面查看时每 10 秒刷新，两边都离开该页后停止。GitHub 和 Codex 的内容不随待办同步。
+- **GitHub（可选联动）**　按要处理的事分组，显示建议操作、依据、下一步和检查情况。可搜索 PR 编号、切换同组 PR、设置单条的稍后提醒或处理标记。公开 PR 的 AI 提炼仍从磁贴右键菜单单独确认。
+- **Codex（可选联动）**　查看本机任务、状态、活动时间和最新进度。在磁贴或主界面查看时每 10 秒刷新，两边都离开该页后停止。GitHub 和 Codex 的内容不随待办同步。
 - **外观和同步**　点击导航栏的太阳或月亮选择浅色、深色或跟随系统，磁贴同步切换。账号绑定、导入本机清单与解绑沿用磁贴右键菜单。绑定后主界面清单底部可查看同步状态和立即同步。
 
 [赛事日历](docs/workspace-calendar.png) · [GitHub 分组详情](docs/workspace-github.png) · [Codex 深色模式](docs/workspace-codex.png)
 
 ## 磁贴操作
 
+GitHub 和 Codex 操作仅在主界面「联动」中启用对应模块后显示。
+
 | 想做什么 | 在卡片上操作 |
 | --- | --- |
 | 新增待办 | 点左下角加号，输入内容，按 Enter 或点上箭头。Esc 取消 |
-| 勾选或恢复 | 单击任务行。已完成项移到末尾，右上角显示未完成总数 |
+| 勾选或恢复 | 单击任务左侧圆圈。已完成项移到末尾，右上角显示未完成总数 |
+| 打开比赛或编辑标题 | 单击站内比赛待办的文字直接打开对应比赛，已完成项也可打开；普通待办点击文字编辑 |
 | 编辑、删除、设置提醒 | 右键任务行。编辑待办时点击别处会保存非空内容 |
 | 撤销删除 | 右键选“撤销上次删除”。本次运行可恢复最近一次删除或清除的内容 |
 | 查看长标题和完整时间 | 鼠标停在带提醒的任务、长标题或赛事上 |
@@ -45,11 +64,11 @@ Windows 11 x64 桌面磁贴与主界面 · v0.7.0 · Rust / Win32 / WebView2
 | 查看同步状态 | 右键查看 UID、电脑编号和同步状态，或选择“立即同步” |
 | 退出 | 右键选择“退出 DFACM 待办” |
 
-## GitHub 协作（仅本机）
+## GitHub 协作（可选联动，仅本机）
 
 ![带 GitHub 角标的磁贴首页示例](docs/github-home.png)
 
-点首页顶部的 **GitHub**，或者右键选“GitHub 协作（仅本机）”。角标统计仍需处理的任务组数。普通待办总数、Codex 进度和赛事入口保持独立。小号显示 2 行，大号显示 5 行，滚轮可翻看。
+先在主界面「联动」中启用 GitHub，再点磁贴顶部的 **GitHub**，或者右键选“GitHub 协作（仅本机）”。角标统计仍需处理的任务组数。普通待办总数、Codex 进度和赛事入口保持独立。小号显示 2 行，大号显示 5 行，滚轮可翻看。
 
 - **同类任务合并显示**。点进一组，用右上角的左右箭头或滚轮切换 PR。每条独立设置提醒和已处理标记。全部确认后该组才从角标消失。点“近期归档”可回看最近参与的 10 条已合并或已关闭的 PR。
 - **本人确认** 提醒作者核对未勾选的个人复核声明。**等上游** 仅跟踪，不计入角标。即使同一 PR 的 CI 在等上游，作者仍能看到需要自己处理的事项。点“修复 #编号”打开上游提案，点“看检查”回到原 PR。
@@ -75,9 +94,9 @@ python ../github-maintainer-agent/scripts/build_reminders.py target/release
 
 把生成的 `pr-reader.pyz`、`pr-reader.runtime.json` 与 EXE 放在一起，重启磁贴。运行配置使用本机工具的绝对路径，换电脑后请重新生成。未安装或读取失败时可检查 `gh auth status`。演示可单独运行 `target/release/DFACM-Reminders-x64.exe --preview --github`，示例数据不访问 GitHub。
 
-## Codex 任务进度（本机试用）
+## Codex 任务进度（可选联动，仅本机）
 
-点击磁贴底部的 **Codex**，也可在程序未运行时用 --codex 参数启动。打开时每 10 秒刷新，可点右下角手动刷新，两个窗口都离开 Codex 页后停止轮询。小号显示 2 行，大号 5 行。下次正常启动仍显示待办。
+先在主界面「联动」中启用 Codex，再点击磁贴底部的 **Codex**，也可在程序未运行时用 --codex 参数启动。打开时每 10 秒刷新，可点右下角手动刷新，两个窗口都离开 Codex 页后停止轮询。小号显示 2 行，大号 5 行。下次正常启动仍显示待办。
 
 每行对应一项任务，最多展示最近 24 项有未归档主会话的任务。显示会话名或请求摘要、最近一轮的状态、最新进度消息或答复摘要及会话活动时间。进行中排在前面。超过 15 分钟没有活动的进行中会话标为“久未更新”。“已回复”只表示这一轮结束，不能保证项目全部完成。面板不估算百分比。
 
@@ -139,14 +158,14 @@ python ../github-maintainer-agent/scripts/build_reminders.py target/release
 
 - `src/workspace.rs` 处理主界面操作和当前页数据，`src/workspace/host.rs` 管理独立的 Win32 窗口及 WebView2 隐私会话。`src/workspace/` 内的页面、样式、脚本和 d&f 算法网校园主题插画随程序内嵌。主界面不加载外部网页。
 
-- `src/main.rs` 处理鼠标、窗口顺序、焦点、原生 EDIT 输入控件和缩放。无框分层工具窗口位于桌面图标之上，定时检查 Explorer 桌面层级。
+- `src/lib.rs` 处理鼠标、窗口顺序、焦点、原生 EDIT 输入控件和缩放。`src/main.rs` 和 `src/bin/` 提供三个入口，`src/product.rs` 定义各自的身份和默认功能。无框分层工具窗口位于桌面图标之上，定时检查 Explorer 桌面层级。
 - `src/glass.rs` 在单个窗口里用 Windows.UI.Composition 的 HostBackdropBrush 和圆角剪裁实时模糊背景。D3D11 把预乘透明位图传给独立前景，文字和图标保持清晰。这是 Windows 实时背景模糊，没有实现光学折射。
 - `src/draw.rs` 用 GDI+ 绘制卡片、阴影、文字和勾选动画，尊重系统动画偏好。关闭玻璃效果、系统禁用透明或图形接口不可用时，回退到静态壁纸采样和半透明叠色。
 - `src/model.rs` 管理任务和本地文件，`src/clock.rs` 负责时间转换，`src/notify.rs` 发送 Windows 通知，`src/tips.rs` 显示原生悬停提示。
 - `src/calendar.rs` 在独立线程用 WinHTTP 请求公开赛事，禁用 Cookie、自动身份验证和重定向，限制响应大小。网络请求不阻塞本地编辑。
 - `src/github.rs` 管理 PR、处理标记与本地提醒。`src/github/bridge.rs` 在后台调用 PR Reader 并校验返回结果。
 - `src/account.rs` 管理本机和账号清单、离线合并和后台同步。`src/device.rs` 管理设备授权保护。`src/http.rs` 只连接主站 HTTPS，账号请求和公开日历请求分别构造。
-- `examples/package.rs` 用 Windows 资源 API 嵌入 DFACM 品牌图标、版本和清单。第三方依赖许可见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
+- `examples/package.rs` 用 Windows 资源 API 嵌入三个产品各自的图标、名称、版本和清单。第三方依赖许可见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 
 桌面交互思路参考 [DeskWidgets](https://github.com/VaticUI/DeskWidgets) 和 [MacOS Widgets](https://windhawk.net/mods/macos-widgets)。本项目用 Rust 独立实现，基本待办功能无需 Windhawk、Python 或浏览器。
 
@@ -158,11 +177,13 @@ python ../github-maintainer-agent/scripts/build_reminders.py target/release
 cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
-cargo build --locked --release
+cargo build --locked --release --bins
 cargo run --locked --release --example package
 ~~~
 
-最后一条读取 `target/release/dfacm-reminders.exe` 并输出 `target/release/DFACM-Reminders-x64.exe`。GNU 构建还会将配套的 `WebView2Loader.dll` 复制到同一目录。请确保 MinGW-w64 的 `as.exe` 和 `dlltool.exe` 在 PATH 中。若已设置 `CARGO_TARGET_DIR`，请在最后两条命令都加 `--target-dir target`。
+最后一条读取三个编译入口并输出 `target/release/DFACM-Reminders-x64.exe`、`PR-Reader-x64.exe` 和 `Codex-Progress-x64.exe`。GNU 构建还会将配套的 `WebView2Loader.dll` 复制到同一目录。请确保 MinGW-w64 的 `as.exe` 和 `dlltool.exe` 在 PATH 中。若已设置 `CARGO_TARGET_DIR`，请在最后两条命令都加 `--target-dir target`。
+
+独立产品与分发包的验证分别运行 `python tests/product_preview.py` 和 `python tests/distribution_smoke.py`。本次拆分的产物、验证范围和使用前提见 [独立桌面产品验收记录](docs/product-split.md)。
 
 主界面演示可运行 `target/release/DFACM-Reminders-x64.exe --preview --main`，使用内存清单、模拟赛程、PR 和 Codex 示例。集成测试执行 `python tests/workspace_preview.py`，需要 Python、Pillow、Cargo 和可用的 Windows 桌面。测试专用脚本仅编入 Rust 测试程序，自动检查编辑、筛选、切换分组、缩放和重开，截图在 `target/workspace-preview/`。
 

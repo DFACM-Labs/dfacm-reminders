@@ -1,5 +1,6 @@
 //! Copy the locally built Windows binary and embed the project's original DFACM artwork.
 //! This is a build-time utility. The desktop application has no packaging dependency.
+use desktop_core::product::Product;
 use image::{ImageFormat, imageops::FilterType};
 use std::{
     fs,
@@ -57,7 +58,7 @@ fn block(name: &str, text: bool, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> 
     b[..2].copy_from_slice(&n.to_le_bytes());
     b
 }
-fn version() -> Vec<u8> {
+fn version(product: Product) -> Vec<u8> {
     let version = env!("CARGO_PKG_VERSION");
     let numbers = version
         .split('.')
@@ -85,11 +86,11 @@ fn version() -> Vec<u8> {
     .collect::<Vec<_>>();
     let fields = [
         ("CompanyName", "DFACM Labs"),
-        ("FileDescription", "DFACM 待办"),
+        ("FileDescription", product.title()),
         ("FileVersion", version),
-        ("InternalName", "dfacm-reminders"),
-        ("OriginalFilename", "DFACM-Reminders-x64.exe"),
-        ("ProductName", "DFACM Reminders"),
+        ("InternalName", product.identity()),
+        ("OriginalFilename", product.filename()),
+        ("ProductName", product.title()),
         ("ProductVersion", version),
     ]
     .into_iter()
@@ -109,8 +110,8 @@ fn version() -> Vec<u8> {
     );
     block("VS_VERSION_INFO", false, &fixed, &[table, var])
 }
-fn populate(h: HANDLE) -> Result<()> {
-    let artwork = image::load_from_memory(include_bytes!("../src/brand.png")).expect("DFACM PNG");
+fn populate(h: HANDLE, product: Product) -> Result<()> {
+    let artwork = product.icon();
     let sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
     let mut dir = vec![0, 0, 1, 0, sizes.len() as u8, 0];
     for (n, size) in sizes.into_iter().enumerate() {
@@ -127,8 +128,12 @@ fn populate(h: HANDLE) -> Result<()> {
         dir.extend(id.to_le_bytes());
     }
     resource(h, RT_GROUP_ICON, 1, &dir)?;
-    resource(h, RT_VERSION, 1, &version())?;
-    resource(h, RT_MANIFEST, 1, include_bytes!("app.manifest"))
+    resource(h, RT_VERSION, 1, &version(product))?;
+    let manifest = include_str!("app.manifest")
+        .replace("DFACM.Reminders", product.identity())
+        .replace("DFACM Reminders", product.title())
+        .replace("0.2.1.0", &format!("{}.0", env!("CARGO_PKG_VERSION")));
+    resource(h, RT_MANIFEST, 1, manifest.as_bytes())
 }
 fn main() -> Result<()> {
     let root = Path::new("target/release");
@@ -162,23 +167,32 @@ fn main() -> Result<()> {
         };
         fs::write(root.join("WebView2Loader.dll"), loader)?;
     }
-    let dest = root.join("DFACM-Reminders-x64.exe");
-    fs::copy(root.join("dfacm-reminders.exe"), &dest)?;
-    let file = dest
-        .as_os_str()
-        .encode_wide()
-        .chain([0])
-        .collect::<Vec<_>>();
-    let h = unsafe { BeginUpdateResourceW(file.as_ptr(), 0) };
-    if h.is_null() {
-        return Err(Error::last_os_error());
+    let products = match std::env::args().nth(1).as_deref() {
+        None => vec![Product::Dfacm, Product::Reader, Product::Codex],
+        Some("dfacm") => vec![Product::Dfacm],
+        Some("reader") => vec![Product::Reader],
+        Some("codex") => vec![Product::Codex],
+        _ => return Err(Error::other("Use: package [dfacm|reader|codex]")),
+    };
+    for product in products {
+        let dest = root.join(product.filename());
+        fs::copy(root.join(product.binary()), &dest)?;
+        let file = dest
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<_>>();
+        let h = unsafe { BeginUpdateResourceW(file.as_ptr(), 0) };
+        if h.is_null() {
+            return Err(Error::last_os_error());
+        }
+        let r = populate(h, product);
+        let ok = unsafe { EndUpdateResourceW(h, r.is_err().into()) };
+        r?;
+        if ok == 0 {
+            return Err(Error::last_os_error());
+        }
+        println!("{}", dest.display());
     }
-    let r = populate(h);
-    let ok = unsafe { EndUpdateResourceW(h, r.is_err().into()) };
-    r?;
-    if ok == 0 {
-        return Err(Error::last_os_error());
-    }
-    println!("{}", dest.display());
     Ok(())
 }
