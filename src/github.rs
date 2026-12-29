@@ -589,7 +589,7 @@ impl Panel {
         }
         self.installed = bridge::installed();
         if !self.installed {
-            self.error = Some("请安装 PR Reader 本机组件");
+            self.error = Some("请安装 Patchlyra 本机组件");
             return;
         }
         self.explaining = matches!(job, Job::Explain { .. });

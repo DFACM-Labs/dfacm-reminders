@@ -1,22 +1,22 @@
 # DFACM 待办 · Reminders
 
-Windows 11 x64 桌面磁贴与主界面 · v0.8.0 · Rust / Win32 / WebView2
+Windows 11 x64 桌面磁贴与主界面 · v0.8.1 · Rust / Win32 / WebView2
 
 ## 独立产品与可选联动
 
 共享桌面组件生成三个独立程序，可分别安装，也可同时运行。
 
-[下载 v0.8.0 独立桌面包](https://github.com/DFACM-Labs/dfacm-reminders/releases/tag/v0.8.0)，按需选择 DFACM、PR Reader 或 Codex 进度的 ZIP。
+[下载 v0.8.1 独立桌面包](https://github.com/DFACM-Labs/dfacm-reminders/releases/tag/v0.8.1)。GitHub 工具现名 Patchlyra，升级沿用原数据和自启标识；历史 v0.8.0 保留 PR Reader 名称，见 [Patchlyra 说明](docs/products/Patchlyra.md)。
 
 | 程序 | 默认内容 | 使用说明 |
 | --- | --- | --- |
 | DFACM-Reminders-x64.exe | 待办、赛事和 DFACM 同步 | [DFACM 待办](docs/products/DFACM.md) |
-| PR-Reader-x64.exe | GitHub 协作、增量复审 | [PR Reader](docs/products/PR-Reader.md) |
+| Patchlyra-x64.exe | GitHub 协作、增量复审 | [Patchlyra](docs/products/Patchlyra.md) |
 | Codex-Progress-x64.exe | 本机 Codex 任务进度 | [Codex 进度](docs/products/Codex-Progress.md) |
 
 每个程序有独立的数据目录、进程身份和自启动设置。其他产品的页面初始隐藏，主界面右上角「联动」主动开启后才读取；关闭后停止后续读取并保留设置。DFACM 的旧清单、账号和启动项沿用原位置，原版固定展示的 GitHub/Codex 页面改为默认关闭。
 
-`cargo build --locked --release --bins` 构建三个程序，`cargo run --locked --release --example package` 写入各自的图标和版本资源。运行 `./scripts/package-desktop.ps1` 生成三个独立 ZIP；PR Reader 引擎源码默认从相邻的 github-maintainer-agent 项目读取，也可通过 `-PrReaderSource` 指定。打包只包含明确列出的公开程序文件，不含本机配置和账号数据。
+`cargo build --locked --release --bins` 构建三个产品及旧 Reader 兼容入口，`cargo run --locked --release --example package` 写入各自的图标和版本资源。运行 `./scripts/package-desktop.ps1` 生成三个独立 ZIP；Patchlyra 引擎源码默认从相邻的 github-maintainer-agent 项目读取，也可通过 `-PatchlyraSource` 指定（兼容旧参数 `-PrReaderSource`）。打包只包含明确列出的公开程序文件，不含本机配置和账号数据。
 
 ![待办主界面，使用演示数据](docs/workspace.png)
 
@@ -92,7 +92,7 @@ GitHub 和 Codex 操作仅在主界面「联动」中启用对应模块后显示
 python ../github-maintainer-agent/scripts/build_reminders.py target/release
 ~~~
 
-把生成的 `pr-reader.pyz`、`pr-reader.runtime.json` 与 EXE 放在一起，重启磁贴。运行配置使用本机工具的绝对路径，换电脑后请重新生成。未安装或读取失败时可检查 `gh auth status`。演示可单独运行 `target/release/DFACM-Reminders-x64.exe --preview --github`，示例数据不访问 GitHub。
+把生成的 `patchlyra.pyz`、`patchlyra.runtime.json` 与 EXE 放在一起，重启磁贴。运行配置使用本机工具的绝对路径，换电脑后请重新生成。未安装或读取失败时可检查 `gh auth status`。演示可单独运行 `target/release/DFACM-Reminders-x64.exe --preview --github`，示例数据不访问 GitHub。
 
 ## Codex 任务进度（可选联动，仅本机）
 
@@ -163,7 +163,7 @@ python ../github-maintainer-agent/scripts/build_reminders.py target/release
 - `src/draw.rs` 用 GDI+ 绘制卡片、阴影、文字和勾选动画，尊重系统动画偏好。关闭玻璃效果、系统禁用透明或图形接口不可用时，回退到静态壁纸采样和半透明叠色。
 - `src/model.rs` 管理任务和本地文件，`src/clock.rs` 负责时间转换，`src/notify.rs` 发送 Windows 通知，`src/tips.rs` 显示原生悬停提示。
 - `src/calendar.rs` 在独立线程用 WinHTTP 请求公开赛事，禁用 Cookie、自动身份验证和重定向，限制响应大小。网络请求不阻塞本地编辑。
-- `src/github.rs` 管理 PR、处理标记与本地提醒。`src/github/bridge.rs` 在后台调用 PR Reader 并校验返回结果。
+- `src/github.rs` 管理 PR、处理标记与本地提醒。`src/github/bridge.rs` 在后台调用 Patchlyra 并校验返回结果。
 - `src/account.rs` 管理本机和账号清单、离线合并和后台同步。`src/device.rs` 管理设备授权保护。`src/http.rs` 只连接主站 HTTPS，账号请求和公开日历请求分别构造。
 - `examples/package.rs` 用 Windows 资源 API 嵌入三个产品各自的图标、名称、版本和清单。第三方依赖许可见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 
@@ -181,7 +181,7 @@ cargo build --locked --release --bins
 cargo run --locked --release --example package
 ~~~
 
-最后一条读取三个编译入口并输出 `target/release/DFACM-Reminders-x64.exe`、`PR-Reader-x64.exe` 和 `Codex-Progress-x64.exe`。GNU 构建还会将配套的 `WebView2Loader.dll` 复制到同一目录。请确保 MinGW-w64 的 `as.exe` 和 `dlltool.exe` 在 PATH 中。若已设置 `CARGO_TARGET_DIR`，请在最后两条命令都加 `--target-dir target`。
+最后一条读取三个编译入口并输出 `target/release/DFACM-Reminders-x64.exe`、`Patchlyra-x64.exe` 和 `Codex-Progress-x64.exe`。GNU 构建还会将配套的 `WebView2Loader.dll` 复制到同一目录。请确保 MinGW-w64 的 `as.exe` 和 `dlltool.exe` 在 PATH 中。若已设置 `CARGO_TARGET_DIR`，请在最后两条命令都加 `--target-dir target`。
 
 独立产品与分发包的验证分别运行 `python tests/product_preview.py` 和 `python tests/distribution_smoke.py`。本次拆分的产物、验证范围和使用前提见 [独立桌面产品验收记录](docs/product-split.md)。
 

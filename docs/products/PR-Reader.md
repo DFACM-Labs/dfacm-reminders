@@ -1,5 +1,7 @@
 # PR Reader 桌面版
 
+本文对应已发布的旧版 v0.8.0。0.8.1 起更名为 Patchlyra，新版入口和升级方式见 [Patchlyra 桌面版](Patchlyra.md)。
+
 解压后运行 `PR-Reader-x64.exe`。本包可以独立运行，无需安装 DFACM 待办。保留同目录的 WebView2Loader.dll 与 pr-reader.pyz，主界面需要 Microsoft Edge WebView2 运行时。
 
 首次连接需要 Python 3.11+ 和 GitHub CLI。先在终端运行 `gh auth login`；程序会从 PATH 查找 python.exe、gh.exe。如果程序提示找不到工具，可在本目录打开 PowerShell，运行 `./连接本机.ps1` 保存本机工具路径，然后重启。

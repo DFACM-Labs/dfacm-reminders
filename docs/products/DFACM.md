@@ -8,6 +8,6 @@
 
 本机清单可以直接使用。账号配对、同步和赛事导入通过 DFACM 服务提供。已有版本继续读取 `%LOCALAPPDATA%/DFACM/Reminders/tasks.json`，原清单和绑定不自动迁移或清空。原有登录自启动选择保留。
 
-GitHub、Codex 为可选联动，初始关闭。在主界面右上角「联动」开启后才显示相应页面。GitHub 联动还需要把 PR Reader 桌面包里的 pr-reader.pyz 放到本程序旁，配置 Python 3.11+ 和已登录的 GitHub CLI；Codex 联动读取本机 Codex 记录。关闭后停止后续读取，保留本机设置；正在读取时先等本轮结束。
+GitHub、Codex 为可选联动，初始关闭。在主界面右上角「联动」开启后才显示相应页面。GitHub 联动还需要把 Patchlyra 桌面包里的 patchlyra.pyz 放到本程序旁，配置 Python 3.11+ 和已登录的 GitHub CLI；Codex 联动读取本机 Codex 记录。关闭后停止后续读取，保留本机设置；正在读取时先等本轮结束。
 
 程序运行时才能发送提醒；完全退出使用磁贴右键菜单。关闭主窗口会保留磁贴运行。

@@ -213,7 +213,7 @@ fn reject_invalid_links_and_duplicate_ids() {
     assert!(!f.valid());
 }
 #[test]
-#[ignore = "reads GitHub using the installed PR Reader, prints totals only"]
+#[ignore = "reads GitHub using the installed Patchlyra, prints totals only"]
 fn live_bridge() {
     let Update::Feed(f) = bridge::run(Job::Sync).expect("Live bridge unavailable") else {
         panic!()

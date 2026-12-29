@@ -71,7 +71,7 @@ impl Product {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Dfacm => "DFACM 待办",
-            Self::Reader => "PR Reader",
+            Self::Reader => "Patchlyra",
             Self::Codex => "Codex 进度",
         }
     }
@@ -90,6 +90,7 @@ impl Product {
         }
     }
     pub const fn identity(self) -> &'static str {
+        // Keep legacy identities, storage and startup keys across the brand rename.
         match self {
             Self::Dfacm => "DFACM.Reminders",
             Self::Reader => "PRReader.Desktop",
@@ -99,14 +100,14 @@ impl Product {
     pub const fn binary(self) -> &'static str {
         match self {
             Self::Dfacm => "dfacm-reminders.exe",
-            Self::Reader => "pr-reader-desktop.exe",
+            Self::Reader => "patchlyra-desktop.exe",
             Self::Codex => "codex-progress.exe",
         }
     }
     pub const fn filename(self) -> &'static str {
         match self {
             Self::Dfacm => "DFACM-Reminders-x64.exe",
-            Self::Reader => "PR-Reader-x64.exe",
+            Self::Reader => "Patchlyra-x64.exe",
             Self::Codex => "Codex-Progress-x64.exe",
         }
     }
@@ -284,5 +285,18 @@ mod tests {
             Product::Dfacm.mutex(false, false),
             r"Local\DFACM.Reminders.App"
         );
+    }
+    #[test]
+    fn patchlyra_preserves_reader_data_startup_and_single_instance() {
+        let reader = Product::Reader;
+        assert_eq!(reader.title(), "Patchlyra");
+        assert_eq!(reader.filename(), "Patchlyra-x64.exe");
+        assert_eq!(reader.relative_directory(), "PRReader/Desktop");
+        assert_eq!(reader.preferences_key(), r"Software\PRReader\Desktop");
+        assert_eq!(reader.startup_name(), "PR Reader Desktop");
+        assert_eq!(reader.data_env(), "PR_READER_DESKTOP_DATA");
+        assert_eq!(reader.mutex(false, false), r"Local\PRReader.Desktop.App");
+        assert_eq!(reader.window_class(), "PRReader.Desktop.Main.1");
+        assert_eq!(reader.widget_class(), "PRReader.Desktop.Widget.1");
     }
 }

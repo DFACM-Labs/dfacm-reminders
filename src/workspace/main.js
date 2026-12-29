@@ -322,7 +322,7 @@ function github() {
   const message =
     g.error ||
     (!g.installed
-      ? "未安装本机 PR Reader 组件，请将组件放在程序目录后重启。"
+      ? "未安装本机 Patchlyra 组件，请将组件放在程序目录后重启。"
       : g.partial
         ? "仅返回了部分协作记录，请稍后刷新。"
         : g.paused
@@ -479,7 +479,7 @@ function renderConnections() {
   const own = { dfacm: "dfacm", reader: "github", codex: "codex" }[state.product];
   const labels = {
     dfacm: ["DFACM 待办与赛事", "连接算法网账号、待办与赛事日历"],
-    github: ["GitHub 协作 · PR Reader", "需要 PR Reader 组件、Python 和 GitHub CLI"],
+    github: ["GitHub 协作 · Patchlyra", "需要 Patchlyra 组件、Python 和 GitHub CLI"],
     codex: ["Codex 进度", "只在查看时读取本机 Codex 任务记录"],
   };
   $("connection-list").innerHTML = Object.entries(labels).filter(([key]) => key !== own).map(([key, [title, text]]) =>

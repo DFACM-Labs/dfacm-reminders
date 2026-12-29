@@ -19,7 +19,7 @@ out = Path('target/distribution-smoke')
 out.mkdir(parents=True, exist_ok=True)
 products = [
     ('DFACM-Reminders', 'DFACM.Reminders', 'DFACM-Reminders-x64.exe'),
-    ('PR-Reader', 'PRReader.Desktop', 'PR-Reader-x64.exe'),
+    ('Patchlyra', 'PRReader.Desktop', 'Patchlyra-x64.exe'),
     ('Codex-Progress', 'Codex.Progress', 'Codex-Progress-x64.exe'),
 ]
 
@@ -45,7 +45,8 @@ def main():
                     names=z.namelist()
                     assert [n for n in names if n.endswith('.exe')]==[exe], names
                     assert not any(n.endswith(('.json','.sqlite','.db','.env')) for n in names), names
-                    assert ('pr-reader.pyz' in names)==(name=='PR-Reader'), names
+                    assert ('patchlyra.pyz' in names)==(name=='Patchlyra'), names
+                    assert ('pr-reader.pyz' in names)==(name=='Patchlyra'), names
                     folder=base/name
                     z.extractall(folder)
                 env=dict(os.environ,PATH=os.path.join(os.environ['SystemRoot'],'System32'),LOCALAPPDATA=str(base/'local'),CODEX_HOME=str(base/'missing-codex'))

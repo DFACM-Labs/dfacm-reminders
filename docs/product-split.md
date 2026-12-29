@@ -1,5 +1,7 @@
 # 独立桌面产品验收记录
 
+> 后续更名：0.8.1 起 PR Reader 使用 Patchlyra 品牌；原数据、配置和单实例标识兼容。下文的 v0.8.0 发行与验收保留当时的名称和结果。新入口见 [Patchlyra 桌面版](products/Patchlyra.md)。
+
 2026-12-29，桌面版本 0.8.0。三个程序均可单独分发和使用，也可同时运行。下载见 [v0.8.0 Release](https://github.com/DFACM-Labs/dfacm-reminders/releases/tag/v0.8.0)。
 
 ## 产品边界

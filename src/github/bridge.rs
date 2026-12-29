@@ -1,4 +1,4 @@
-//! Only the installed, adjacent PR Reader zipapp can supply GitHub data.
+//! Only the installed, adjacent Patchlyra zipapp can supply GitHub data.
 use super::{Feed, Summary};
 use serde::Deserialize;
 use std::path::Path;
@@ -37,7 +37,23 @@ fn directory() -> Option<PathBuf> {
 }
 
 pub fn installed() -> bool {
-    directory().is_some_and(|p| p.join("pr-reader.pyz").is_file())
+    directory().is_some_and(|p| bundle(&p).is_some())
+}
+
+fn bundle(dir: &Path) -> Option<PathBuf> {
+    ["patchlyra.pyz", "pr-reader.pyz"]
+        .into_iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+fn runtime_path(dir: &Path) -> PathBuf {
+    let canonical = dir.join("patchlyra.runtime.json");
+    if canonical.is_file() {
+        canonical
+    } else {
+        dir.join("pr-reader.runtime.json")
+    }
 }
 
 fn tool(configured: Option<PathBuf>, name: &str) -> Option<PathBuf> {
@@ -51,14 +67,12 @@ fn tool(configured: Option<PathBuf>, name: &str) -> Option<PathBuf> {
 }
 
 fn command(ai: bool) -> Result<Command, &'static str> {
-    let missing = "请安装 PR Reader 本机组件";
+    let missing = "请安装 Patchlyra 本机组件";
     let dir = directory().ok_or(missing)?;
-    if !installed() {
-        return Err(missing);
-    }
-    let runtime: Runtime = match fs::read(dir.join("pr-reader.runtime.json")) {
+    let bundle = bundle(&dir).ok_or(missing)?;
+    let runtime: Runtime = match fs::read(runtime_path(&dir)) {
         Ok(bytes) => {
-            serde_json::from_slice(&bytes).map_err(|_| "请重新生成 PR Reader 本机运行配置")?
+            serde_json::from_slice(&bytes).map_err(|_| "请重新生成 Patchlyra 本机运行配置")?
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Runtime::default(),
         Err(_) => return Err(missing),
@@ -71,7 +85,7 @@ fn command(ai: bool) -> Result<Command, &'static str> {
     let mut cmd = Command::new(python);
     cmd.current_dir(&dir)
         .args(["-I", "-X", "utf8"])
-        .arg(dir.join("pr-reader.pyz"))
+        .arg(bundle)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
@@ -91,14 +105,14 @@ pub fn run(job: Job) -> Result<Update, &'static str> {
     }
     let output = cmd
         .output()
-        .map_err(|_| "PR Reader 启动失败，请检查 Python 和 GitHub CLI")?;
+        .map_err(|_| "Patchlyra 启动失败，请检查 Python 和 GitHub CLI")?;
     if !output.status.success() || output.stdout.len() > 2_000_000 {
         return Err(match job {
             Job::Sync => "读取失败，请检查网络和 gh 登录",
             Job::Explain { .. } => "提炼失败，请检查 Codex 登录或刷新",
         });
     }
-    let invalid = "请更新 PR Reader 本机组件";
+    let invalid = "请更新 Patchlyra 本机组件";
     match job {
         Job::Sync => {
             let feed: Feed = serde_json::from_slice(&output.stdout).map_err(|_| invalid)?;
@@ -132,7 +146,7 @@ pub(crate) fn rereview(
         return Err("复审读取失败，请刷新 PR、检查 gh 登录后重试；阅读位置未确认更新");
     }
     let report: serde_json::Value =
-        serde_json::from_slice(&output.stdout).map_err(|_| "请更新 PR Reader 组件")?;
+        serde_json::from_slice(&output.stdout).map_err(|_| "请更新 Patchlyra 组件")?;
     let valid_head = report["headSha"]
         .as_str()
         .is_some_and(|s| s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit()));
@@ -140,4 +154,33 @@ pub(crate) fn rereview(
         return Err("复审返回的 PR 信息不一致，请刷新后重试");
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod branding_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_legacy_bundle_and_config_but_prefers_patchlyra() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = env::temp_dir().join(format!("patchlyra-bridge-{}-{unique}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        assert!(bundle(&dir).is_none());
+        let legacy = dir.join("pr-reader.pyz");
+        fs::write(&legacy, []).unwrap();
+        fs::write(dir.join("pr-reader.runtime.json"), b"{}").unwrap();
+        assert_eq!(bundle(&dir).unwrap(), legacy);
+        assert_eq!(runtime_path(&dir), dir.join("pr-reader.runtime.json"));
+        let canonical = dir.join("patchlyra.pyz");
+        fs::write(&canonical, []).unwrap();
+        assert_eq!(bundle(&dir).unwrap(), canonical);
+        // Upgrading code alone must still use the user's original tool paths.
+        assert_eq!(runtime_path(&dir), dir.join("pr-reader.runtime.json"));
+        fs::write(dir.join("patchlyra.runtime.json"), b"{}").unwrap();
+        assert_eq!(runtime_path(&dir), dir.join("patchlyra.runtime.json"));
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

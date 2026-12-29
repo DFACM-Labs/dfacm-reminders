@@ -1,6 +1,6 @@
 [package]
 name = "dfacm-reminders"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 default-run = "dfacm-reminders"
 description = "DFACM Labs reminders workspace and desktop widget for Windows"
